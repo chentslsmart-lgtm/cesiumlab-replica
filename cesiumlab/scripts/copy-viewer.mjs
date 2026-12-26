@@ -6,10 +6,15 @@ import { fileURLToPath } from "node:url";
 const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const viewerSrc = join(pkgRoot, "src", "viewer");
 const viewerDst = join(pkgRoot, "dist", "viewer");
-const cesiumBuild = join(pkgRoot, "node_modules", "cesium", "build", "Cesium");
+// cesium 包在 1.x 中构建目录为 Build/Cesium（macOS 大小写不敏感会掩盖错误，Linux 上必须精确匹配）
+const cesiumCandidates = [
+  join(pkgRoot, "node_modules", "cesium", "Build", "Cesium"),
+  join(pkgRoot, "node_modules", "cesium", "build", "Cesium"),
+];
+const cesiumBuild = cesiumCandidates.find((p) => existsSync(p));
 
-if (!existsSync(cesiumBuild)) {
-  console.error(`找不到 CesiumJS 构建目录: ${cesiumBuild}（请先 npm install）`);
+if (!cesiumBuild) {
+  console.error(`找不到 CesiumJS 构建目录: ${cesiumCandidates.join(" 或 ")}（请先 npm install）`);
   process.exit(1);
 }
 mkdirSync(viewerDst, { recursive: true });
