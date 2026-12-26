@@ -1,6 +1,6 @@
 # CesiumLab 地理信息基础数据处理平台（净室复刻）
 
-> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　关键词：地形/影像/点云/模型切片 · 分发服务 · 三维可视　｜　里程碑：**M1**　｜　状态：✅ v0.1 可用
+> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　关键词：地形/影像/点云/模型切片 · 建筑体块/IFC · 地形编辑 · 整编 · 分发服务 · 三维可视　｜　里程碑：**M1 + M2（核心）**　｜　状态：✅ v1.0 可用
 
 ## 定位
 
@@ -35,19 +35,31 @@ CesiumLab 是地球可视化实验室的桌面端地理信息基础数据处理�
 | 回读校验 | `inspect <file...>` | 解析 `.terrain` / `.pnts` / `.b3dm` / `.i3dm` / `tileset.json` / `layer.json` 输出结构摘要 |
 | 合成样例 | `demo [--out dist/demo]` | 生成 DEM/影像/LAS/OBJ/SHP 样例并完成全部切片，产出可直接浏览的 demo |
 
-### 尚未实现（记入 M2）
+### M2 已实现（v1.0 核心）
 
-倾斜模型 OSGB、BIM/RVT/DGN、CLM、建筑体块、KTX2/Draco 压缩、3D Tiles 1.1 与数据库存储、实时整编（压平/挖洞/雕刻）、桌面安装包、Worker 并行加速。
+| 能力 | CLI | 实现要点 |
+|------|-----|----------|
+| 建筑体块 | `block <polygons.shp> --out <dir> --height-field H` | SHP 面（耳切三角化）+ DBF 高度 → 拉伸白模，`_BATCHID` + Batch Table（可拾取），支持 `--tiles 1.1` 输出纯 GLB |
+| IFC 入库 | `ifc <model.ifc> --out <dir> --lon --lat` | STEP/IFC4 解析（IFCFACETEDBREP/IFCFACE/IFCPOLYLOOP/IFCCARTESIANPOINT），取 IFCCOLOURRGB 材质 → b3dm / 3D Tiles 1.1 |
+| GLB/GLTF 入库 | `model <m.glb\|.gltf> --out <dir> --lon --lat` | GLB 或内嵌 base64 的 GLTF → b3dm（1.0）或 GLB（1.1） |
+| 地形编辑 | `terrain ... --flatten "w,s,e,n,h" --hole "w,s,e,n" --fill-holes --normals` | 压平（误差 ≤ 1 量化步长）、挖洞（跳过洞内三角形）、补洞（邻域扩散，无 NaN）、oct 法线扩展（id=1，`extensions: ["octvertexnormals"]`） |
+| 整编 / 顶层重建 | `merge <dir> --out <dir> [--flatten]` | 扫描目录全部 tileset，合并包围盒，外部 tileset 引用或扁平挂载 |
+| 3D Tiles 1.1 | `--tiles 1.1` | tileset `asset.version=1.1`，content 直接为 `.glb` |
+| 桌面壳（降级） | `desktop [--root] [--port] [--no-open]` | 零依赖：启动本地服务并调用系统浏览器打开预览页 |
+
+### 尚未实现（记入 M2 待补）
+
+倾斜模型 OSGB 二进制解析、RVT/DGN/CLM、KTX2/Draco 压缩、数据库存储、Electron/Tauri 安装包、Worker 并行加速。
 
 ## 验收标准
 
 对应 `docs/roadmap.md` 的 M1，全部可机器检验：
 
 1. `npm run build`（`tsc` 严格模式）无错误。
-2. `npm test` 全部通过（当前 **32 项**）：地形编码/解码往返（顶点、HWM 索引、边、高度误差 ≤ 1 量化步长）、影像瓦片尺寸/格式/元数据一致、点云点数守恒、模型 GLB/b3dm 结构、实例数量守恒、SHP/DBF 解析、HTTP 分发与路径安全。
+2. `npm test` 全部通过（当前 **42 项**）：M1 的 32 项 + M2 的 10 项（oct 法线往返、压平/挖洞/补洞、法线扩展与洞遮罩、建筑体块 `_BATCHID`/Batch Table/几何量、earClip 凸凹多边形、GLB/GLTF 入库、IFC 解析与切片、整编外部/扁平模式、桌面壳服务）。
 3. `npm run demo` 生成 `dist/demo/`：`terrain/layer.json` + `.terrain`、`imagery/island/metadata.json` + PNG、`tiles/points|model|instances/tileset.json` 及其 content、`viewer/`、`demo.json`。
 4. `npm run smoke`（**42 项检查**）通过：`/api/health`、`/api/layers` 发现地形/影像/3D Tiles、`layer.json` 字段、地形瓦片 `Content-Encoding: gzip` 且解码成功、全部 tileset 引用的 content 均可 200 获取、预览页与 Cesium.js 可访问、路径穿越返回 400、不存在瓦片 404。
-5. 浏览器验证：预览页加载 5 个图层（地形 + 影像 + 3 个 3D Tiles），`window.__cesiumlab.errors` 为空；无头 Chrome + SwiftShader 截图确认地形/影像/点云/实例正常渲染。
+5. 浏览器验证：预览页加载 7 个图层（地形 + 影像 + blocks/ifc/instances/model/points 5 个 3D Tiles），`window.__cesiumlab.errors` 为空；无头 Chrome + SwiftShader 截图确认正常渲染。
 6. GitHub Actions `cesiumlab` job：`npm ci → build → test → demo → smoke` 全绿并上传 `dist` 产物。
 
 ### 本地验证命令
@@ -91,4 +103,4 @@ cesiumlab/
 
 ## 当前状态
 
-**M1 已完成并本地验证**：构建通过、32 项单元测试通过、42 项冒烟检查通过、浏览器预览 5 图层无报错。下一步按 `../docs/roadmap.md` 进入 **M2（CesiumLab 完整版 v1.0）**：倾斜 OSGB、BIM/IFC、建筑体块、KTX2/Draco、整编发布与桌面壳；随后 M3 TerrainRTS 复用本目录地形内核。
+**M1 已完成并本地验证；M2 核心已交付**：构建通过、42 项单元测试通过、48 项冒烟检查通过、浏览器预览 7 图层无报错。M2 待补：OSGB 倾斜解析、KTX2/Draco、桌面安装包；随后 M3 TerrainRTS 复用本目录地形内核（`terrain.ts` / `terrainEdit.ts` / `raster.ts`）。

@@ -303,3 +303,94 @@ export function makeDbf(fields: DbfFieldDef[], records: Array<Record<string, str
   const eof = Buffer.from([0x1a]);
   return Buffer.concat([header, ...body, eof]);
 }
+
+/** 生成 Shapefile 面图层（shapeType=5）：每个要素为若干环（首环外环，闭合） */
+export function makeShpPolygons(polygons: Array<{ rings: Array<Array<[number, number]>> }>): Buffer {
+  const records: Buffer[] = [];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  polygons.forEach((poly, idx) => {
+    const parts: number[] = [];
+    const pts: Array<[number, number]> = [];
+    for (const ring of poly.rings) {
+      parts.push(pts.length);
+      for (const p of ring) {
+        pts.push(p);
+        minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+        minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+      }
+    }
+    const content = Buffer.alloc(44 + parts.length * 4 + pts.length * 16);
+    let q = 0;
+    content.writeInt32LE(5, q); q += 4;
+    content.writeDoubleLE(minX, q); q += 8;
+    content.writeDoubleLE(minY, q); q += 8;
+    content.writeDoubleLE(maxX, q); q += 8;
+    content.writeDoubleLE(maxY, q); q += 8;
+    content.writeInt32LE(parts.length, q); q += 4;
+    content.writeInt32LE(pts.length, q); q += 4;
+    for (const p of parts) { content.writeInt32LE(p, q); q += 4; }
+    for (const p of pts) { content.writeDoubleLE(p[0], q); content.writeDoubleLE(p[1], q + 8); q += 16; }
+    const recHeader = Buffer.alloc(8);
+    recHeader.writeInt32BE(idx + 1, 0);
+    recHeader.writeInt32BE(content.length / 2, 4);
+    records.push(recHeader, content);
+  });
+  const header = Buffer.alloc(100);
+  header.writeInt32BE(9994, 0);
+  const totalBytes = 100 + records.reduce((s, b) => s + b.length, 0);
+  header.writeInt32BE(Math.floor(totalBytes / 2), 24);
+  header.writeInt32LE(1000, 28);
+  header.writeInt32LE(5, 32);
+  header.writeDoubleLE(minX, 36);
+  header.writeDoubleLE(minY, 44);
+  header.writeDoubleLE(maxX, 52);
+  header.writeDoubleLE(maxY, 60);
+  return Buffer.concat([header, ...records]);
+}
+
+/** 生成最小 IFC（STEP）样例：两个 IFC 拉伸体（IFCCARTESIANPOINT + IFCPOLYLOOP + IFCARBITRARYCLOSEDPROFILEDEF + IFCEXTRUDEDAREASOLID + IFCCOLUMN） */
+export function makeIfcSample(): string {
+  return `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('sample.ifc','2026-01-01T00:00:00',('cesiumlab-replica'),(''),'cesiumlab-replica','cesiumlab-replica','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCCARTESIANPOINT((0.,0.,0.));
+#2=IFCCARTESIANPOINT((10.,0.,0.));
+#3=IFCCARTESIANPOINT((10.,8.,0.));
+#4=IFCCARTESIANPOINT((0.,8.,0.));
+#5=IFCPOLYLOOP((#1,#2,#3,#4));
+#6=IFCFACEOUTERBOUND(#5,.T.);
+#7=IFCFACE((#6));
+#8=IFCCARTESIANPOINT((20.,0.,0.));
+#9=IFCCARTESIANPOINT((26.,0.,0.));
+#10=IFCCARTESIANPOINT((26.,6.,0.));
+#11=IFCCARTESIANPOINT((20.,6.,0.));
+#12=IFCPOLYLOOP((#8,#9,#10,#11));
+#13=IFCFACEOUTERBOUND(#12,.T.);
+#14=IFCFACE((#13));
+#15=IFCCARTESIANPOINT((0.,20.,0.));
+#16=IFCCARTESIANPOINT((12.,20.,0.));
+#17=IFCCARTESIANPOINT((12.,28.,0.));
+#18=IFCCARTESIANPOINT((0.,28.,0.));
+#19=IFCPOLYLOOP((#15,#16,#17,#18));
+#20=IFCFACEOUTERBOUND(#19,.T.);
+#21=IFCFACE((#20));
+#22=IFCSURFACESTYLE('wall',.POSITIVE_LENGTH_MEASURE(1.0),#23);
+#23=IFCSURFACESTYLERENDERING(#24,$,$,$,$,$,$,$,.NOTDEFINED.);
+#24=IFCCOLOURRGB($,0.8,0.35,0.25);
+#25=IFCCLOSEDSHELL((#7,#14,#21));
+#26=IFCFACETEDBREP(#25);
+#27=IFCPRODUCTDEFINITIONSHAPE($,$,(#28));
+#28=IFCSHAPEREPRESENTATION(#29,'Body','Brep',(#26));
+#29=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#30,$);
+#30=IFCAXIS2PLACEMENT3D(#31,$,$);
+#31=IFCCARTESIANPOINT((0.,0.,0.));
+#32=IFCBUILDINGELEMENTPROXY('B1',$,'BlockA',$,$,#33,#27,$,$);
+#33=IFCLOCALPLACEMENT($,#30);
+ENDSEC;
+END-ISO-10303-21;
+`;
+}

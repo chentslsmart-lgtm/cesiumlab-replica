@@ -1,20 +1,31 @@
 // b3dm（Batched 3D Model）封装与解析
 import { parseGlb, type GlbInfo } from "./gltf.js";
 
-/** 封装 b3dm：28 字节头 + Feature Table JSON（8 字节对齐）+ 内嵌 GLB */
-export function encodeB3dm(glb: Buffer, rtcCenter: [number, number, number], batchLength = 0): Buffer {
+/** 封装 b3dm：28 字节头 + Feature Table JSON（8 字节对齐）+ Batch Table JSON + 内嵌 GLB */
+export function encodeB3dm(
+  glb: Buffer,
+  rtcCenter: [number, number, number],
+  batchLength = 0,
+  batchTable?: Record<string, unknown>,
+): Buffer {
   let json = JSON.stringify({ BATCH_LENGTH: batchLength, RTC_CENTER: [rtcCenter[0], rtcCenter[1], rtcCenter[2]] });
   while ((28 + Buffer.byteLength(json)) % 8 !== 0) json += " ";
   const jsonBuf = Buffer.from(json, "utf8");
+  let btJsonBuf = Buffer.alloc(0);
+  if (batchTable && batchLength > 0) {
+    let bt = JSON.stringify(batchTable);
+    while ((28 + jsonBuf.length + Buffer.byteLength(bt)) % 8 !== 0) bt += " ";
+    btJsonBuf = Buffer.from(bt, "utf8");
+  }
   const header = Buffer.alloc(28);
   header.write("b3dm", 0, "ascii");
   header.writeUInt32LE(1, 4);
-  header.writeUInt32LE(28 + jsonBuf.length + glb.length, 8);
+  header.writeUInt32LE(28 + jsonBuf.length + btJsonBuf.length + glb.length, 8);
   header.writeUInt32LE(jsonBuf.length, 12);
   header.writeUInt32LE(0, 16);
-  header.writeUInt32LE(0, 20);
+  header.writeUInt32LE(btJsonBuf.length, 20);
   header.writeUInt32LE(0, 24);
-  return Buffer.concat([header, jsonBuf, glb]);
+  return Buffer.concat([header, jsonBuf, btJsonBuf, glb]);
 }
 
 export interface B3dmDecoded {

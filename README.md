@@ -8,7 +8,7 @@
 
 | 目录 | 产品 | 官网定位 | 状态 |
 |------|------|----------|------|
-| [`cesiumlab/`](cesiumlab/README.md) | CesiumLab 地理信息基础数据处理平台 | 地形/影像/点云/模型切片 + 分发服务 + 三维可视 | ✅ v0.1 可用（M1） |
+| [`cesiumlab/`](cesiumlab/README.md) | CesiumLab 地理信息基础数据处理平台 | 地形/影像/点云/模型切片 + 建筑体块/IFC + 地形编辑 + 分发服务 + 三维可视 | ✅ v1.0 可用（M1+M2 核心） |
 | [`cimrts/`](cimrts/README.md) | CIMRTS 城市信息模型数据服务平台 | 多源异构入库 + 实时切片 + 构件级编辑 | 📋 规划中（M7） |
 | [`pipeser/`](pipeser/README.md) | PipeSer 管线管网云服务平台 | 管网批量建模 + 千万管点承载 | 📋 规划中（M6） |
 | [`modelser/`](modelser/README.md) | ModelSer 实景三维数据分布式管理平台 | 倾斜模型分布式处理与集群服务 | 📋 规划中（M7） |
@@ -46,4 +46,4 @@ node dist/src/cli.js serve --root dist/demo --port 8080
 
 ## 里程碑
 
-见 [`docs/roadmap.md`](docs/roadmap.md)。当前完成：**M0（基线）**、**M1（CesiumLab v0.1 数据内核）**；下一步 M2（CesiumLab 倾斜/BIM/整编发布/桌面壳），随后 M3 TerrainRTS。
+见 [`docs/roadmap.md`](docs/roadmap.md)。当前完成：**M0（基线）**、**M1（CesiumLab v0.1 数据内核）**、**M2 核心（建筑体块/IFC/GLB/地形编辑/整编/3D Tiles 1.1/桌面壳降级）**；OSGB/KTX2/Draco/安装包记入 M2 待补，随后 M3 TerrainRTS。

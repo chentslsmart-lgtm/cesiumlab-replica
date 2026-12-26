@@ -5,6 +5,8 @@ export interface ShpFeature {
   z: number;
   /** 原始几何类型：point / multipoint / polygon-centroid */
   kind: "point" | "multipoint" | "polygon-centroid";
+  /** 面要素的环（首环为外环，其余为内环/洞） */
+  rings?: Array<Array<[number, number]>>;
 }
 
 export interface ParsedShp {
@@ -66,14 +68,19 @@ export function parseShp(buf: Buffer): ParsedShp {
       const parts: number[] = [];
       for (let i = 0; i < numParts; i++) parts.push(buf.readInt32LE(start + 44 + i * 4));
       const ptsStart = start + 44 + numParts * 4;
-      const firstEnd = numParts > 1 ? parts[1]! : numPoints;
-      const ring: Array<[number, number]> = [];
-      for (let i = parts[0] ?? 0; i < firstEnd; i++) {
-        const p = ptsStart + i * 16;
-        ring.push([buf.readDoubleLE(p), buf.readDoubleLE(p + 8)]);
+      const rings: Array<Array<[number, number]>> = [];
+      for (let pi = 0; pi < numParts; pi++) {
+        const from = parts[pi]!;
+        const to = pi + 1 < numParts ? parts[pi + 1]! : numPoints;
+        const ring: Array<[number, number]> = [];
+        for (let i = from; i < to; i++) {
+          const p = ptsStart + i * 16;
+          ring.push([buf.readDoubleLE(p), buf.readDoubleLE(p + 8)]);
+        }
+        if (ring.length >= 3) rings.push(ring);
       }
-      const [cx, cy] = ringCentroid(ring);
-      features.push({ x: cx, y: cy, z: 0, kind: "polygon-centroid" });
+      const [cx, cy] = rings.length > 0 ? ringCentroid(rings[0]!) : [0, 0];
+      features.push({ x: cx, y: cy, z: 0, kind: "polygon-centroid", rings });
     }
     offset = start + contentLen;
   }

@@ -6,6 +6,8 @@ export interface GltfPrimitiveInput {
   indices: Uint32Array;
   /** 材质名（对应 materials 映射） */
   material?: string;
+  /** 3D Tiles b3dm 批处理 ID（每顶点一个 float，写出 _BATCHID） */
+  batchIds?: Float32Array;
 }
 
 export interface GltfMaterialInput {
@@ -96,6 +98,11 @@ export function buildGlb(primitives: GltfPrimitiveInput[], materials: Map<string
       const uvView = addView(asBuffer(p.uvs), 34962);
       accessors.push({ bufferView: uvView, componentType: 5126, count: p.uvs.length / 2, type: "VEC2" });
       attributes.TEXCOORD_0 = accessors.length - 1;
+    }
+    if (p.batchIds && p.batchIds.length > 0) {
+      const bView = addView(asBuffer(p.batchIds), 34962);
+      accessors.push({ bufferView: bView, componentType: 5126, count: p.batchIds.length, type: "SCALAR" });
+      attributes._BATCHID = accessors.length - 1;
     }
     const idxView = addView(asBuffer(p.indices), 34963);
     accessors.push({ bufferView: idxView, componentType: 5125, count: p.indices.length, type: "SCALAR" });

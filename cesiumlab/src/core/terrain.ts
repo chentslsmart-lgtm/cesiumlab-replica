@@ -12,6 +12,14 @@ import {
   vecSub,
   type BBox,
 } from "./geo.js";
+import {
+  computeOctNormals,
+  cutHole,
+  fillHoles,
+  flattenHeights,
+  holeMask,
+  type TerrainEditOptions,
+} from "./terrainEdit.js";
 
 export interface TerrainOptions {
   /** 最大层级；默认按 DEM 分辨率自动推算 */
@@ -19,6 +27,15 @@ export interface TerrainOptions {
   /** 每瓦片网格边长（顶点数，2^k+1），默认 33 */
   gridSize?: number;
   name?: string;
+  /** 地形编辑算子（压平 / 挖洞 / 补洞 / 法线） */
+  edit?: TerrainEditOptions;
+}
+
+export interface EncodeMeshOptions {
+  /** 顶点洞遮罩：1 表示该顶点位于挖洞范围；三个顶点全为 1 的三角形不输出 */
+  mask?: Uint8Array;
+  /** oct 编码法线（2 字节/顶点，行主序），输出扩展 id=1 */
+  normals?: Uint8Array;
 }
 
 export interface AvailableRange {
@@ -96,6 +113,7 @@ export function encodeQuantizedMesh(
   heights: Float32Array,
   gridSize: number,
   bounds: BBox,
+  opts: EncodeMeshOptions = {},
 ): { buffer: Buffer; header: QuantizedMeshHeader } {
   const n = gridSize;
   const vertexCount = n * n;
@@ -124,26 +142,24 @@ export function encodeQuantizedMesh(
     }
   }
 
-  // 三角形（逆时针：自上方俯视），先按行主序顶点编号生成
-  const triangleCount = (n - 1) * (n - 1) * 2;
-  const rawTris = new Uint32Array(triangleCount * 3);
-  let tp = 0;
+  // 三角形（逆时针：自上方俯视），先按行主序顶点编号生成；洞遮罩内三角形跳过
+  const mask = opts.mask;
+  const tris: number[] = [];
   for (let j = 0; j < n - 1; j++) {
     for (let i = 0; i < n - 1; i++) {
       const a = j * n + i;
       const b = a + 1;
       const c = a + n;
       const d = c + 1;
-      rawTris[tp++] = a;
-      rawTris[tp++] = b;
-      rawTris[tp++] = c;
-      rawTris[tp++] = b;
-      rawTris[tp++] = d;
-      rawTris[tp++] = c;
+      if (!(mask && mask[a] && mask[b] && mask[c])) tris.push(a, b, c);
+      if (!(mask && mask[b] && mask[d] && mask[c])) tris.push(b, d, c);
     }
   }
+  const rawTris = new Uint32Array(tris);
+  const triangleCount = rawTris.length / 3;
 
-  // 重排顶点：按“首次被索引引用”的顺序重新编号，使 16 位 high-water-mark 编码合法
+  // 重排顶点：按“首次被索引引用”的顺序重新编号，使 16 位 high-water-mark 编码合法；
+  // 未被引用的顶点（洞内顶点）追加在末尾，保持 vertexCount 不变
   const remap = new Int32Array(vertexCount).fill(-1);
   const newToOld: number[] = [];
   for (let i = 0; i < rawTris.length; i++) {
@@ -153,6 +169,12 @@ export function encodeQuantizedMesh(
       newToOld.push(old);
     }
     rawTris[i] = remap[old]!;
+  }
+  for (let old = 0; old < vertexCount; old++) {
+    if (remap[old] === -1) {
+      remap[old] = newToOld.length;
+      newToOld.push(old);
+    }
   }
 
   // 按新编号重排顶点属性
@@ -271,7 +293,22 @@ export function encodeQuantizedMesh(
   const triCountBuf = Buffer.alloc(4);
   triCountBuf.writeUInt32LE(triangleCount, 0);
 
-  const buffer = Buffer.concat([headerBuf, vertexBuf, triCountBuf, idxBuf, edgesBuf]);
+  // 扩展：oct 编码顶点法线（id=1），扩展头为 uint8 id + uint32 length（quantized-mesh 1.0 规范）
+  const extParts: Buffer[] = [];
+  if (opts.normals) {
+    const nrm = new Uint8Array(vertexCount * 2);
+    for (let ni = 0; ni < vertexCount; ni++) {
+      const oi = newToOld[ni]!;
+      nrm[ni * 2] = opts.normals[oi * 2]!;
+      nrm[ni * 2 + 1] = opts.normals[oi * 2 + 1]!;
+    }
+    const hdr = Buffer.alloc(5);
+    hdr.writeUInt8(1, 0);
+    hdr.writeUInt32LE(nrm.length, 1);
+    extParts.push(hdr, Buffer.from(nrm.buffer, nrm.byteOffset, nrm.byteLength));
+  }
+
+  const buffer = Buffer.concat([headerBuf, vertexBuf, triCountBuf, idxBuf, edgesBuf, ...extParts]);
   return { buffer, header };
 }
 
@@ -347,15 +384,12 @@ export function decodeQuantizedMesh(input: Buffer): DecodedMesh {
   for (let i = 0; i < vertexCount; i++) heights[i] = header.minimumHeight + (height[i]! / 32767) * range;
 
   const extensions: Array<{ id: number; data: Buffer }> = [];
-  while (p + 12 <= buf.length) {
-    p = (p + 7) & ~7; // 扩展 8 字节对齐
-    if (p + 12 > buf.length) break;
-    const id = buf.readUInt32LE(p);
-    const len = buf.readUInt32LE(p + 4);
-    if (id === 0 && len === 0) break;
-    if (p + 12 + len > buf.length) throw new Error("quantized-mesh 扩展数据截断");
-    extensions.push({ id, data: buf.subarray(p + 12, p + 12 + len) });
-    p += 12 + len;
+  while (p + 5 <= buf.length) {
+    const id = buf.readUInt8(p);
+    const len = buf.readUInt32LE(p + 1);
+    if (p + 5 + len > buf.length) throw new Error("quantized-mesh 扩展数据截断");
+    extensions.push({ id, data: buf.subarray(p + 5, p + 5 + len) });
+    p += 5 + len;
   }
 
   return { header, vertexCount, u, v, height, heights, indices, edges, extensions };
@@ -400,7 +434,7 @@ export async function sliceTerrain(demPath: string, outDir: string, opts: Terrai
     for (let y = range.minY; y <= range.maxY; y++) {
       for (let x = range.minX; x <= range.maxX; x++) {
         const tb = geoTileBounds(z, x, y);
-        const heights = new Float32Array(gridSize * gridSize);
+        let heights: Float32Array = new Float32Array(gridSize * gridSize);
         for (let j = 0; j < gridSize; j++) {
           const lat = tb[1] + (j / (gridSize - 1)) * (tb[3] - tb[1]);
           for (let i = 0; i < gridSize; i++) {
@@ -408,7 +442,20 @@ export async function sliceTerrain(demPath: string, outDir: string, opts: Terrai
             heights[j * gridSize + i] = sampler.sample(lon, lat, 0, true);
           }
         }
-        const { buffer } = encodeQuantizedMesh(heights, gridSize, tb);
+        // 地形编辑算子：压平 → 挖洞/补洞 → 法线
+        const edit = opts.edit;
+        let mask: Uint8Array | undefined;
+        let normals: Uint8Array | undefined;
+        if (edit) {
+          if (edit.flatten) heights = flattenHeights(heights, gridSize, tb, edit.flatten.bbox, edit.flatten.height);
+          if (edit.hole) {
+            if (edit.fillHoles) heights = fillHoles(cutHole(heights, gridSize, tb, edit.hole.bbox), gridSize);
+            else mask = holeMask(gridSize, tb, edit.hole.bbox);
+          }
+          if (edit.fillHoles && !edit.hole) heights = fillHoles(heights, gridSize);
+          if (edit.normals) normals = computeOctNormals(heights, gridSize, tb);
+        }
+        const { buffer } = encodeQuantizedMesh(heights, gridSize, tb, { mask, normals });
         const dir = join(outDir, String(z), String(x));
         await mkdir(dir, { recursive: true });
         await writeFile(join(dir, `${y}.terrain`), gzipSync(buffer, { level: 6 }));
@@ -447,7 +494,7 @@ export async function sliceTerrain(demPath: string, outDir: string, opts: Terrai
     attribution: "",
     scheme: "tms",
     tiles: ["{z}/{x}/{y}.terrain?v={version}"],
-    extensions: [],
+    extensions: opts.edit?.normals ? ["octvertexnormals"] : [],
     projection: "EPSG:4326",
     bounds,
     minzoom: 0,

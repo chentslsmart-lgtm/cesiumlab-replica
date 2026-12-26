@@ -8,16 +8,20 @@ import {
   demoHeight,
   makeDbf,
   makeDemTiff,
+  makeIfcSample,
   makeImageryTiff,
   makeLas,
   makeObjHouse,
   makeShpPoints,
+  makeShpPolygons,
 } from "./core/fixtures.js";
 import { sliceTerrain } from "./core/terrain.js";
 import { sliceImagery } from "./core/imagery.js";
 import { slicePointCloud } from "./core/pnts.js";
 import { sliceModel } from "./core/obj.js";
 import { sliceInstances } from "./core/i3dm.js";
+import { sliceBuildings } from "./core/buildings.js";
+import { sliceIfc } from "./core/ifc.js";
 import { discoverLayers } from "./core/server.js";
 
 export interface DemoSummary {
@@ -28,6 +32,8 @@ export interface DemoSummary {
   points: { points: number; tiles: number; maxDepth: number };
   model: { vertices: number; triangles: number; materials: string[] };
   instances: { instances: number; model: string };
+  blocks: { buildings: number; vertices: number; triangles: number };
+  ifc: { faces: number; vertices: number; triangles: number };
 }
 
 export async function buildDemo(outDir: string): Promise<DemoSummary> {
@@ -97,6 +103,44 @@ export async function buildDemo(outDir: string): Promise<DemoSummary> {
     name: "markers",
   });
 
+  // 建筑体块：SHP 面 + DBF 高度 → 拉伸白模 b3dm
+  const blockDefs = [
+    { lon: 116.09, lat: 39.93, w: 0.025, d: 0.018, h: 24 },
+    { lon: 116.13, lat: 39.95, w: 0.03, d: 0.022, h: 38 },
+    { lon: 116.17, lat: 39.91, w: 0.022, d: 0.02, h: 16 },
+    { lon: 116.22, lat: 39.97, w: 0.028, d: 0.024, h: 52 },
+  ];
+  const blockPolys = blockDefs.map((b) => {
+    const x0 = b.lon - b.w / 2, x1 = b.lon + b.w / 2, y0 = b.lat - b.d / 2, y1 = b.lat + b.d / 2;
+    return { rings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as Array<[number, number]>] };
+  });
+  const blockShp = join(samplesDir, "buildings.shp");
+  await writeFile(blockShp, makeShpPolygons(blockPolys));
+  await writeFile(
+    join(samplesDir, "buildings.dbf"),
+    makeDbf(
+      [
+        { name: "NAME", type: "C", length: 16 },
+        { name: "HEIGHT", type: "N", length: 10, decimals: 1 },
+      ],
+      blockDefs.map((b, i) => ({ NAME: `Block${i + 1}`, HEIGHT: b.h })),
+    ),
+  );
+  const blocks = await sliceBuildings(blockShp, join(outDir, "tiles", "blocks"), {
+    heightField: "HEIGHT",
+    name: "buildings",
+  });
+
+  // IFC 样例 → b3dm
+  const ifcPath = join(samplesDir, "sample.ifc");
+  await writeFile(ifcPath, makeIfcSample());
+  const ifc = await sliceIfc(ifcPath, join(outDir, "tiles", "ifc"), {
+    lon: 116.3,
+    lat: 39.83,
+    height: demoHeight(116.3, 39.83) + 1,
+    name: "ifc",
+  });
+
   // 3. 拷贝预览页（含本地 CesiumJS）
   const viewerSrc = fileURLToPath(new URL("../viewer", import.meta.url));
   const viewerDst = join(outDir, "viewer");
@@ -108,12 +152,14 @@ export async function buildDemo(outDir: string): Promise<DemoSummary> {
   const layers = await discoverLayers(outDir);
   const summary: DemoSummary = {
     out: outDir,
-    samples: ["samples/beijing-dem.tif", "samples/beijing-imagery.tif", "samples/beijing-points.las", "samples/house.obj", "samples/markers.shp"],
+    samples: ["samples/beijing-dem.tif", "samples/beijing-imagery.tif", "samples/beijing-points.las", "samples/house.obj", "samples/markers.shp", "samples/buildings.shp", "samples/sample.ifc"],
     terrain: { tiles: terrain.tiles, maxZoom: terrain.maxZoom, bounds: terrain.bounds },
     imagery: { tiles: imagery.tiles, maxZoom: imagery.maxZoom, tileSize: imagery.metadata.tileSize, format: imagery.metadata.format },
     points: { points: points.points, tiles: points.tiles, maxDepth: points.maxDepth },
     model: { vertices: model.vertices, triangles: model.triangles, materials: model.materials },
     instances: { instances: instances.instances, model: instances.model },
+    blocks: { buildings: blocks.buildings, vertices: blocks.vertices, triangles: blocks.triangles },
+    ifc: { faces: ifc.faces, vertices: ifc.vertices, triangles: ifc.triangles },
   };
   await writeFile(
     join(outDir, "demo.json"),

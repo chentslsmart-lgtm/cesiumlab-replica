@@ -9,7 +9,7 @@
 |--------|------|----------|------|
 | M0 | 调研、工程基线、CI 骨架 | 全部（目录 + 文档 + CI） | ✅ 已完成 |
 | M1 | CesiumLab 数据内核 v0.1（地形/影像/点云/通用模型/实例化/分发/预览） | CesiumLab | ✅ 已完成（本仓库首版） |
-| M2 | CesiumLab 完整版 v1.0（倾斜/BIM/整编发布/桌面壳/高级压缩） | CesiumLab | ⏳ 待开始 |
+| M2 | CesiumLab 完整版 v1.0（建筑体块/IFC/GLB/地形编辑/整编/3D Tiles 1.1/桌面壳降级） | CesiumLab | 🟡 核心已交付（OSGB/KTX2/Draco/安装包待补） |
 | M3 | TerrainRTS 实时地形服务 | TerrainRTS | ⏳ 待开始 |
 | M4 | PointRTS 点云实时切片平台 | PointRTS | ⏳ 待开始 |
 | M5 | VectorRTS + DWGRTS 实时切片 | VectorRTS、DWGRTS | ⏳ 待开始 |
