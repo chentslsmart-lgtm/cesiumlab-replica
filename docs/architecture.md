@@ -1,85 +1,66 @@
-# 架构说明
+# 仓库与架构原则（规划态）
 
-## 1. 仓库结构
+> 当前仓库处于**规划态**：只包含规划文档与 10 个产品目录（每个目录仅有 `README.md`），尚无产品实现代码。
+> 本文只约定仓库组织、跨产品复用与 CI 演进的原则；具体技术栈、模块划分和接口路径在**每个产品开工前与用户确认**时确定。
+
+## 1. 当前仓库结构
 
 ```
 .
-├── docs/                     # 产品调研、里程碑、架构
-├── scripts/check-scaffold.mjs
-├── .github/workflows/ci.yml
-├── cesiumlab/                # 产品 1：已实现（M1）
-│   ├── src/core/             # 与 UI 无关的数据内核（可被后续 RTS 产品复用）
-│   ├── src/viewer/           # CesiumJS 预览页（静态资源）
-│   ├── src/cli.ts            # 命令行入口
-│   └── test/                 # node:test 测试 + 合成样例生成器
-├── terrainrts/ …             # 其余 9 个产品：README + 规划
+├── README.md                    # 项目目标、协作约定、里程碑与产品总览
+├── docs/
+│   ├── products.md              # 10 款产品调研、功能定义与复刻边界
+│   ├── roadmap.md               # M0–M10 里程碑目标与功能级验收标准
+│   └── architecture.md          # 本文件
+├── scripts/
+│   └── check-scaffold.mjs       # 脚手架/规划文档完整性校验
+├── .github/
+│   └── workflows/
+│       └── ci.yml               # 当前仅含 scaffold 任务
+├── cesiumlab/README.md          # M1
+├── terrainrts/README.md         # M2
+├── pointrts/README.md           # M3
+├── vectorrts/README.md          # M4
+├── dwgrts/README.md             # M5
+├── pipeser/README.md            # M6
+├── cimrts/README.md             # M7
+├── modelser/README.md           # M8
+├── esss/README.md               # M9
+└── earthsdk/README.md           # M10
 ```
 
-每个产品目录自包含：`README.md`（定位、能力对照、里程碑、验收命令）+ 后续的 `package.json` / `src` / `test`。产品之间通过复制或共享内核复用，不产生跨目录隐式依赖。
+## 2. 产品开工后的目录演进约定（建议）
 
-## 2. CesiumLab v0.1 模块划分
+每个产品在其独立目录内自包含地演进，不与其他产品目录产生隐式的本地路径依赖：
 
-| 模块 | 职责 |
-|------|------|
-| `core/geo.ts` | 角度/墨卡托/ECEF/ENU 换算，XYZ 与地理瓦片编号 ↔ 经纬度包围盒 |
-| `core/geotiff.ts` | 极简 GeoTIFF 写入器（测试样例）+ `geotiff` 读取封装（栅格、包围盒、EPSG） |
-| `core/raster.ts` | 栅格双线性采样（支持 EPSG:4326 / EPSG:3857） |
-| `core/terrain.ts` | DEM → quantized-mesh 1.0 切片 + `layer.json`；`decodeQuantizedMesh` 回读校验 |
-| `core/imagery.ts` | GeoTIFF → Web Mercator XYZ 瓦片（PNG/JPEG/WebP）+ metadata + tilemapresource |
-| `core/las.ts` | LAS 1.2/1.4 解析（点格式 0–3、6–8，RGB） |
-| `core/pnts.ts` | 八叉树划分 + `pnts` 编码 + `tileset.json` |
-| `core/obj.ts` / `core/gltf.ts` | OBJ(+MTL) 解析、glTF 2.0 / GLB 构建 |
-| `core/b3dm.ts` | b3dm 封装（RTC_CENTER + GLB） |
-| `core/shp.ts` / `core/i3dm.ts` | SHP 点/面 + DBF 解析、i3dm 封装 |
-| `core/tileset.ts` | 3D Tiles `tileset.json` 构造工具 |
-| `core/server.ts` | 分发服务：静态文件、`/api/layers`、CORS、gzip、路径安全 |
-| `core/inspect.ts` | 回读 `.terrain` / `pnts` / `b3dm` / `i3dm` 并输出结构摘要 |
-| `viewer/` | 静态预览页：加载本地 CesiumJS，按 `/api/layers` 自动加载地形/影像/3D Tiles |
+- `README.md`：持续维护功能定义、范围、验收标准与当前状态（未实现项必须如实标注）。
+- 构建与依赖清单（如 `package.json` 等）：提供明确的构建、测试、本地演示入口。
+- 实现源码、自动化测试、演示数据生成脚本：具体目录布局在该产品开工时确定。
+- 本地可验证性：不依赖原站服务器或私有闭源组件即可完成核心流程验证；外部商业依赖（如 LLM API、UE 引擎）必须有无凭证/无引擎时的降级或 mock 路径。
 
-## 3. 关键格式实现要点
+## 3. 跨产品复用思路（参考方向，开工时确认）
 
-### 3.1 quantized-mesh 1.0（地形）
+按 M1 → M10 的顺序，前序产品的成果可以在后续产品中复用，复用方式（代码抽取为共享包、目录内复制维护、或通过 HTTP 服务组合）在对应产品开工时确认：
 
-- 瓦片方案：EPSG:4326 地理切片，第 `z` 级 `2^(z+1) × 2^z` 个瓦片，`y` 自南向北（TMS）；路径 `{z}/{x}/{y}.terrain`，整体 gzip。
-- 头 88 字节：`center`(3×f64) + `min/maxHeight`(2×f32) + `boundingSphereCenter`(3×f64) + `radius`(f64) + `horizonOcclusionPoint`(3×f64)，坐标均为 ECEF。
-- 顶点：`u,v,height` 各为 `uint16`，按"与前一点的差值做 zigzag 编码"存储；高度按 `(h-min)/(max-min)*32767` 量化。
-- 索引：`vertexCount ≤ 65536` 用 16 位 high-water-mark 编码（下一个最大索引+1 记为 0，其余记 `highest - i + 1`），因此顶点先按"首次被索引引用"的顺序重排后再编码；否则 32 位原始索引。三角形逆时针（自上方俯视）。
-- 边索引顺序：west（南→北）、south（西→东）、east（南→北）、north（西→东）。
-- 网格：每瓦片 `(gridSize-1)` 等分，默认 33×33 顶点；跨瓦片共享边采样同一 DEM 同一经纬度，保证无裂缝。
-- `layer.json`：`format=quantized-mesh-1.0`、`scheme=tms`、`projection=EPSG:4326`、`tiles=["{z}/{x}/{y}.terrain?v={version}"]`、`bounds`、`available`（按行合并的 `startX/startY/endX/endY`）、`minzoom/maxzoom`。
+- **CesiumLab（M1）**：其地形/影像/模型切片能力与本地分发、预览经验，可为 TerrainRTS 的地形编码、PointRTS 的 3D Tiles 输出、CIMRTS/ModelSer 的模型转换提供参考或复用基础。
+- **TerrainRTS（M2）/ PointRTS（M3）**：分别聚焦「按需计算 + 编辑」和「海量数据流式分块 + 实时装配」的服务模式。
+- **VectorRTS（M4）/ DWGRTS（M5）**：都属于「矢量/图纸 → 地图瓦片服务」，可共享瓦片金字塔计算、缓存与 HTTP 服务设计思路。
+- **PipeSer（M6）/ CIMRTS（M7）/ ModelSer（M8）**：聚焦三维场景与模型的建模、属性/构件语义、分布式处理。
+- **ESSS（M9）→ EarthSDK（M10）**：ESSS 先提供像素流信令与实例调度能力，EarthSDK 最后接入 ESSS 与 CesiumJS 场景 API，形成完整的开发与可视化收口。
 
-### 3.2 影像 XYZ 瓦片
+## 4. 公开格式与互操作基线
 
-- 输出 Web Mercator（EPSG:3857）XYZ，`y` 自北向南，路径 `{z}/{x}/{y}.{png|jpg|webp}`。
-- 逐像素：墨卡托归一化坐标 → 经纬度 → 栅格双线性采样；源范围外 alpha=0（PNG/WebP 透明；JPEG 使用背景色）。
-- `metadata.json` 记录 `scheme/projection/tileSize/format/minzoom/maxzoom/bounds`；`tilemapresource.xml` 兼容 TMS 客户端。
+复刻产物优先采用公开规范，确保能被第三方客户端直接消费：
 
-### 3.3 点云 3D Tiles（pnts）
+- 三维瓦片与模型：OGC 3D Tiles 1.0 / 1.1、`tileset.json`、glTF 2.0 / GLB、`b3dm` / `i3dm` / `pnts`。
+- 地形：quantized-mesh 1.0（含 `layer.json` 描述）。
+- 影像与栅格地图：XYZ、TMS 1.0、WMTS 1.0.0（Capabilities / `tilemapresource.xml`）、GeoTIFF。
+- 矢量与图纸：MVT 2.1、MapLibre Style Spec、MBTiles 1.3、Shapefile/DBF、GeoJSON（RFC 7946）、KML 2.2 / KMZ、DXF。
+- 点云：LAS 1.2–1.4（LAZ 作为可选扩展）。
+- 网络与通信：HTTP/JSON、CORS、WebSocket、WebRTC 信令（SDP/ICE）。
 
-- LAS 坐标按 `--srs` 转 ECEF（支持 `epsg:4326`、`epsg:3857`），根节点 `RTC_CENTER` 为全局包围盒中心 ECEF；所有瓦片共用该 RTC 中心。
-- 八叉树：按包围盒中心八分，节点点数 ≤ `--max-points`（默认 5000）成为叶节点写 `pnts`；`tileset.json` 用 `refine: ADD`、`boundingVolume.box`、`geometricError`。
-- `pnts`：28 字节头 + Feature Table JSON（`POINTS_LENGTH/POSITION/RGB/RTC_CENTER`）+ 二进制（float32 相对位置 + uint8 RGB），JSON 与二进制均按 8 字节对齐。
+## 5. CI 演进原则
 
-### 3.4 通用模型（b3dm）
-
-- OBJ 解析 `v/vt/vn/f`（支持负索引、多边形扇形三角化、`usemtl` + MTL `Kd`）。
-- 顶点从 OBJ 局部系（Y 向上）变换到站心 ENU：`X→东, Y→上, Z→南`，再叠加测站 ECEF 得相对坐标；`RTC_CENTER` = 测站 ECEF。
-- 生成 glTF 2.0（POSITION/NORMAL/TEXCOORD_0 + indices + pbrMetallicRoughness）→ GLB；b3dm 头 28 字节 + Feature Table（`BATCH_LENGTH=0`、`RTC_CENTER`）+ GLB，8 字节对齐。
-
-### 3.5 实例化模型（i3dm）
-
-- SHP 点（Point/PointZ，或 Polygon 取环质心）+ 可选 DBF 字段映射高度。
-- 实例位置转 ECEF 后减去 `RTC_CENTER` 写 float32 `POSITION`；`INSTANCES_LENGTH` = 要素数；`gltfFormat=1` 内嵌 GLB。
-
-### 3.6 分发服务
-
-- 路由：`/` → 预览页；`/terrain/*`、`/imagery/*`、`/tiles/*`、`/viewer/*` 静态；`/api/layers` 自动发现数据集；`/api/health`。
-- `.terrain` 以 `Content-Encoding: gzip` + `application/vnd.quantized-mesh` 返回；`.pnts` 为 `application/octet-stream`；`.json` 为 `application/json`；`Access-Control-Allow-Origin: *`。
-- 路径安全：URL 解码后拒绝 `..`、空字节、越界绝对路径，仅允许根目录内文件。
-
-## 4. 后续复用关系
-
-- TerrainRTS（M3）复用 `core/terrain.ts` + `core/raster.ts`，增加按需生成、缓存与编辑算子。
-- PointRTS（M4）复用 `core/las.ts` + `core/pnts.ts`，增加 out-of-core TileBlock 与 3D Tiles 1.1 装配。
-- CIMRTS / ModelSer（M7）复用 `core/gltf.ts` + `core/b3dm.ts` + `core/tileset.ts`。
-- VectorRTS / DWGRTS / PipeSer（M5/M6）复用 `core/server.ts` 的服务框架与瓦片编码。
+- **规划态（当前）**：GitHub Actions 只运行 `scaffold` 任务，执行 `node scripts/check-scaffold.mjs` 检查目录与规划文档。
+- **单产品开工后**：经你确认后，为该产品新增独立 CI job（构建 → 测试 → 生成演示产物 → 必要的冒烟检查），并用 `actions/upload-artifact@v4` 上传构建产物。
+- **不提前添加空任务**：未开工的产品不在 CI 中配置引用不存在代码的构建任务。
