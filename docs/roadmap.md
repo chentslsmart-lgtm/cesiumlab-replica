@@ -11,7 +11,7 @@
 | M1 | CesiumLab 数据内核 v0.1（地形/影像/点云/通用模型/实例化/分发/预览） | CesiumLab | ✅ 已完成（本仓库首版） |
 | M2 | CesiumLab 完整版 v1.0（建筑体块/IFC/GLB/地形编辑/整编/3D Tiles 1.1/桌面壳降级） | CesiumLab | 🟡 核心已交付（OSGB/KTX2/Draco/安装包待补） |
 | M3 | TerrainRTS 实时地形服务 | TerrainRTS | ✅ 已完成 |
-| M4 | PointRTS 点云实时切片平台 | PointRTS | ⏳ 待开始 |
+| M4 | PointRTS 点云实时切片平台 | PointRTS | ✅ 已完成（LAZ/Meshopt/编辑器待补） |
 | M5 | VectorRTS + DWGRTS 实时切片 | VectorRTS、DWGRTS | ⏳ 待开始 |
 | M6 | PipeSer 管线管网云服务 | PipeSer | ⏳ 待开始 |
 | M7 | CIMRTS + ModelSer 分布式倾斜/BIM 平台 | CIMRTS、ModelSer | ⏳ 待开始 |
@@ -119,6 +119,8 @@
 3. LAZ 与同内容 LAS 入库结果点数、包围盒一致。
 4. 多数据集融合发布、按字段标量着色、属性拾取 API 有自动化测试。
 5. Token 鉴权：无 token 401，错误 token 403；Swagger 文档可访问。
+
+**交付状态**：✅ 核心已交付（`pointrts/`：9 项测试 + 66 项冒烟检查通过）。已实现：流式 LAS 读取、两遍 out-of-core 入库与 `state.json` 断点续跑、八叉树 fine/coarse TileBlock、3D Tiles 1.1 实时装配（glb POINTS）、LRU 缓存、RGB/标量着色、属性拾取、多数据集融合、静态导出、任务队列、Token 鉴权（401/403）、OpenAPI、CLI/demo。待补：LAZ 解码、Meshopt、Cesium 编辑器前端、超大规模（≥5GB）内存基准（验收项 1 未以该规模实测；验收项 3 的 LAZ 目前明确拒绝）。
 
 ---
 

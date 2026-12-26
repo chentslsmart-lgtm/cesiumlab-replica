@@ -77,3 +77,27 @@ jobs:
         run: npm run demo
       - name: Smoke test realtime terrain service
         run: npm run smoke
+
+  pointrts:
+    name: PointRTS (build · test · demo · smoke)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pointrts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pointrts/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Test
+        run: npm test
+      - name: Demo data
+        run: npm run demo
+      - name: Smoke test point cloud service
+        run: npm run smoke

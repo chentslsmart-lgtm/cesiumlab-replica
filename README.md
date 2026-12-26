@@ -15,7 +15,7 @@
 | [`terrainrts/`](terrainrts/README.md) | TerrainRTS 地形高程数据实时切片服务平台 | 地形实时切片 + 融合 + 动态编辑 | ✅ v0.1 可用（M3） |
 | [`vectorrts/`](vectorrts/README.md) | VectorRTS 矢量数据实时切片服务平台 | 矢量切片 + AI 样式 + 模板复用 | 📋 规划中（M5） |
 | [`dwgrts/`](dwgrts/README.md) | DWGRTS CAD 图纸实时切片服务平台 | DWG 在线地图服务 | 📋 规划中（M5） |
-| [`pointrts/`](pointrts/README.md) | PointRTS 点云数据实时切片与服务平台 | out-of-core 点云 + 3D Tiles 1.1 实时装配 | 📋 规划中（M4） |
+| [`pointrts/`](pointrts/README.md) | PointRTS 点云数据实时切片与服务平台 | out-of-core 点云 + 3D Tiles 1.1 实时装配 | ✅ v0.1 可用（M4） |
 | [`earthsdk/`](earthsdk/README.md) | EarthSDK 三维地球开发包 | Cesium 之上的三维地球 API + UE/WebView 桥接 | 📋 规划中（M8） |
 | [`esss/`](esss/README.md) | ESSS 信令服务器 | UE 像素流实例管理与信令 | 📋 规划中（M8） |
 
@@ -44,7 +44,8 @@ node dist/src/cli.js serve --root dist/demo --port 8080
 - `scaffold`：校验 10 个产品目录与文档齐全。
 - `cesiumlab`：`npm ci → build → test → demo → smoke`，并上传 `dist` 构建产物。
 - `terrainrts`：`npm ci → build → test → demo → smoke`。
+- `pointrts`：`npm ci → build → test → demo → smoke`。
 
 ## 里程碑
 
-见 [`docs/roadmap.md`](docs/roadmap.md)。当前完成：**M0（基线）**、**M1（CesiumLab v0.1 数据内核）**、**M2 核心（建筑体块/IFC/GLB/地形编辑/整编/3D Tiles 1.1/桌面壳降级）**；OSGB/KTX2/Draco/安装包记入 M2 待补，随后 M3 TerrainRTS。
+见 [`docs/roadmap.md`](docs/roadmap.md)。当前完成：**M0（基线）**、**M1（CesiumLab v0.1 数据内核）**、**M2 核心（建筑体块/IFC/GLB/地形编辑/整编/3D Tiles 1.1/桌面壳降级）**、**M3 TerrainRTS**、**M4 PointRTS 核心**；OSGB/KTX2/Draco/安装包（M2）与 LAZ/Meshopt/编辑器（M4）记入待补。
