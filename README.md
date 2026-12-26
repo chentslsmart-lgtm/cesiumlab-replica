@@ -12,7 +12,7 @@
 | [`cimrts/`](cimrts/README.md) | CIMRTS 城市信息模型数据服务平台 | 多源异构入库 + 实时切片 + 构件级编辑 | 📋 规划中（M7） |
 | [`pipeser/`](pipeser/README.md) | PipeSer 管线管网云服务平台 | 管网批量建模 + 千万管点承载 | 📋 规划中（M6） |
 | [`modelser/`](modelser/README.md) | ModelSer 实景三维数据分布式管理平台 | 倾斜模型分布式处理与集群服务 | 📋 规划中（M7） |
-| [`terrainrts/`](terrainrts/README.md) | TerrainRTS 地形高程数据实时切片服务平台 | 地形实时切片 + 动态编辑 | 📋 规划中（M3） |
+| [`terrainrts/`](terrainrts/README.md) | TerrainRTS 地形高程数据实时切片服务平台 | 地形实时切片 + 融合 + 动态编辑 | ✅ v0.1 可用（M3） |
 | [`vectorrts/`](vectorrts/README.md) | VectorRTS 矢量数据实时切片服务平台 | 矢量切片 + AI 样式 + 模板复用 | 📋 规划中（M5） |
 | [`dwgrts/`](dwgrts/README.md) | DWGRTS CAD 图纸实时切片服务平台 | DWG 在线地图服务 | 📋 规划中（M5） |
 | [`pointrts/`](pointrts/README.md) | PointRTS 点云数据实时切片与服务平台 | out-of-core 点云 + 3D Tiles 1.1 实时装配 | 📋 规划中（M4） |
@@ -42,7 +42,8 @@ node dist/src/cli.js serve --root dist/demo --port 8080
 `.github/workflows/ci.yml`：
 
 - `scaffold`：校验 10 个产品目录与文档齐全。
-- `cesiumlab`：`npm ci → build → test → demo`，并上传 `dist` 构建产物。
+- `cesiumlab`：`npm ci → build → test → demo → smoke`，并上传 `dist` 构建产物。
+- `terrainrts`：`npm ci → build → test → demo → smoke`。
 
 ## 里程碑
 
