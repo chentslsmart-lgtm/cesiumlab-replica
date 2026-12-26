@@ -1,0 +1,29 @@
+{
+  "name": "cesiumlab-replica",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Clean-room replica of CesiumLab (geo data processing platform): terrain/imagery/point cloud/model slicing, distribution server and CesiumJS viewer.",
+  "type": "module",
+  "bin": {
+    "cesiumlab": "dist/src/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-viewer.mjs",
+    "test": "node --test dist/test/*.test.js",
+    "demo": "node dist/src/cli.js demo --out dist/demo",
+    "smoke": "node scripts/smoke.mjs",
+    "start": "node dist/src/cli.js serve --root dist/demo --port 8080"
+  },
+  "dependencies": {
+    "cesium": "^1.148.1",
+    "geotiff": "^3.0.5",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.2"
+  }
+}
