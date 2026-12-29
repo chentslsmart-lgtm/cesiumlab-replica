@@ -7,3 +7,11 @@ coverage/
 cesiumlab/dist/
 /tmp/
 .workbuddy-ai/
+/cesiumlab4_4.0.17/
+
+# Python build/test artifacts (cesiumlab)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.pytest_tmp/

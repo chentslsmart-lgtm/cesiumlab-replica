@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cesiumlab-replica"
+version = "0.1.0"
+description = "CesiumLab 基础数据处理平台净室复刻（M1 首期：五类精确级任务）"
+requires-python = ">=3.10"
+dependencies = [
+    "tifffile>=2023.0",
+    "numpy>=1.24",
+    "pyproj>=3.5",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--basetemp=.pytest_tmp"]
