@@ -37,3 +37,12 @@ jobs:
       - name: Run test suite (tile2tile / image / terrain / heightmap / imageandterrain / server / demo)
         working-directory: cesiumlab
         run: python -m pytest tests -q
+      - name: Build one-click demo data directory (AC #1)
+        working-directory: cesiumlab
+        run: python -m cesiumlab.demo --out demo_out
+      - name: Upload demo artifacts (AC #8)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cesiumlab-demo
+          path: cesiumlab/demo_out
+          retention-days: 7

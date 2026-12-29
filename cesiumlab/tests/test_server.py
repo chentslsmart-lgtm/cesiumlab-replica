@@ -109,3 +109,33 @@ def test_demo_generation(tmp_path):
     out2 = generate(str(root), image_tiletrans="google",
                     out=str(root / "preview_google.html"), log=lambda *_: None)
     assert "UrlTemplateImageryProvider" in out2.read_text(encoding="utf-8")
+
+
+def test_demo_build_one_click(tmp_path):
+    """AC #1：python -m cesiumlab.demo 一键生成五类任务输出 + .clt 往返 + 预览页 + 服务配置。"""
+    from cesiumlab.demo import build_demo
+
+    out = build_demo(str(tmp_path / "demo"), maxzoom=4, log=lambda *_: None)
+    for rel in ("preview.html", "serve.json", "ter/layer.json", "ter/meta.json",
+                "img/tilemapresource.xml", "img/meta.json",
+                "heightmap/demo.png", "heightmap/demo.uesetting",
+                "i3t/tileset.json", "ter.clt"):
+        assert (out / rel).is_file(), rel
+    serve = json.loads((out / "serve.json").read_text(encoding="utf-8"))
+    assert serve["preview"] == "preview.html" and serve["port"] == 8000
+    # 五类任务产出非空
+    ter_files = sorted(p.relative_to(out / "ter") for p in (out / "ter").rglob("*.terrain"))
+    img_files = sorted(p.relative_to(out / "img") for p in (out / "img").rglob("*.png"))
+    assert len(ter_files) > 0 and len(img_files) > 0
+    assert (out / "heightmap" / "demo.png").stat().st_size > 0
+    ts = json.loads((out / "i3t" / "tileset.json").read_text(encoding="utf-8"))
+    assert ts["asset"]["version"] == "1.1"
+    assert len(list((out / "i3t").rglob("*.glb"))) > 0
+    # .clt 打包→解包字节级往返一致（AC #2 在演示数据上的复验）
+    loose_files = sorted(p.relative_to(out / "ter_unpacked")
+                         for p in (out / "ter_unpacked").rglob("*.terrain"))
+    assert loose_files == ter_files
+    for rel in ter_files:
+        assert (out / "ter_unpacked" / rel).read_bytes() == (out / "ter" / rel).read_bytes()
+    html = (out / "preview.html").read_text(encoding="utf-8")
+    assert "CesiumTerrainProvider" in html and "TileMapServiceImageryProvider" in html

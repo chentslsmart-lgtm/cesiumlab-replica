@@ -1,7 +1,11 @@
-"""CesiumJS 预览页生成器（验收标准 #1 / #8）。
+"""CesiumJS 预览页生成器 + 一键演示数据生成（验收标准 #1 / #8）。
 
-python -m cesiumlab.demo --root <数据根目录> [--terrain <相对目录>] [--image <相对目录>]
-    [--image-tiletrans google|tms] [--out preview.html]
+一键演示（AC #1）：合成 DEM → 五类任务输出 → preview.html + serve.json
+    python -m cesiumlab.demo --out <输出目录>     # 缺省输出到 ./demo
+
+已有数据仅重生成预览页：
+    python -m cesiumlab.demo --root <数据根目录> [--terrain <相对目录>] [--image <相对目录>]
+        [--image-tiletrans google|tms] [--out preview.html]
 
 生成 preview.html：CDN 加载 CesiumJS，CesiumTerrainProvider 加载 layer.json
 （quantized-mesh-1.0 / tms），TileMapServiceImageryProvider（tms）或
@@ -15,6 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+
+import numpy as np
+import tifffile
 
 _CESIUM_CDN = "https://cdn.jsdelivr.net/npm/cesium@1.119/Build/Cesium/Cesium.js"
 _CESIUM_CSS = "https://cdn.jsdelivr.net/npm/cesium@1.119/Build/Cesium/Widgets/widgets.css"
@@ -105,15 +112,114 @@ def generate(root: str, terrain: str = "ter", image: str = "img",
     return outp
 
 
+# 演示 DEM 范围：lon 100–112 / lat 28–40（4326），0.05° 分辨率
+_DEM = {"min_x": 100.0, "max_y": 40.0, "res": 0.05, "w": 240, "h": 240}
+
+
+def _write_demo_dem(path: Path) -> Path:
+    """合成 DEM：平滑起伏 + 坡面（float32 高程），像元值写在像元中心。"""
+    r = _DEM["res"]
+    lon = _DEM["min_x"] + (np.arange(_DEM["w"]) + 0.5) * r
+    lat = _DEM["max_y"] - (np.arange(_DEM["h"]) + 0.5) * r
+    LON, LAT = np.meshgrid(lon, lat)  # 行自北向南
+    data = (500.0
+            + 300.0 * np.sin((LON - 100.0) * 1.5) * np.cos((LAT - 29.0) * 1.6)
+            + 120.0 * (LAT - 29.0) + 40.0 * (LON - 100.0)).astype(np.float32)
+    tifffile.imwrite(path, data, photometric="minisblack", extratags=[
+        (33550, 12, 3, (r, r, 0.0), True),
+        (33922, 12, 6, (0.0, 0.0, 0.0, _DEM["min_x"], _DEM["max_y"], 0.0), True),
+        (34735, 3, 12, (1, 1, 0, 3, 1024, 0, 1, 2, 2048, 0, 1, 4326), True),
+    ])
+    return path
+
+
+def build_demo(out_dir: str, maxzoom: int = 5, log=print) -> Path:
+    """一键生成完整演示数据目录（AC #1）：五类任务输出 + .clt 往返 + 预览页 + 服务配置。"""
+    from .tasks import run_task
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    src = out / "src"
+    src.mkdir(exist_ok=True)
+    dem = _write_demo_dem(src / "demo_dem.tif")
+    ter, img = out / "ter", out / "img"
+    hm_png = out / "heightmap" / "demo.png"
+    i3t = out / "i3t"
+    clt, loose = out / "ter.clt", out / "ter_unpacked"
+
+    tasks = {
+        "terrain": {
+            "type": "terrain",
+            "inputs": [{"files": [str(dem)], "maxzoom": maxzoom}],
+            "outputs": [{"type": "terrain",
+                         "serialize": {"type": "file", "path": str(ter), "tiletrans": "tms"}}],
+            "tilescheme": {"type": "4326", "tilesize": 65, "tmscompatible": True},
+        },
+        "image": {
+            "type": "image",
+            "inputs": [{"files": [str(dem)], "maxzoom": maxzoom}],
+            "outputs": [{"type": "image",
+                         "serialize": {"type": "file", "path": str(img), "tiletrans": "tms"}}],
+            "tilescheme": {"type": 4326, "tilesize": 256},
+        },
+        "heightmap": {
+            "type": "heightmap",
+            "terrains": [{"file": str(dem)}],
+            "options": {"resolution": 1000.0, "sectionSize": 7,
+                        "sectionNumberX": 2, "sectionNumberY": 2,
+                        "lonLatHeight": "106,34,0"},
+            "output": str(hm_png),
+        },
+        "imageandterrain": {
+            "type": "imageandterrain",
+            "terrain": str(ter), "image": str(img),
+            "output": {"type": "file", "path": str(i3t)},
+        },
+        "tile2tile_pack": {
+            "type": "tile2tile",
+            "input": {"file": {"path": str(ter)}},
+            "output": {"sqlite": {"path": str(clt)}},
+        },
+        "tile2tile_unpack": {
+            "type": "tile2tile",
+            "input": {"sqlite": {"path": str(clt)}},
+            "output": {"type": "file", "path": str(loose)},
+        },
+    }
+    ok = True
+    for name, task in tasks.items():
+        log(f"demo: running {name}")
+        if not run_task(task, log=log):
+            log(f"demo: task failed: {name}")
+            ok = False
+    generate(str(out), terrain="ter", image="img", image_tiletrans="tms", log=log)
+    (out / "serve.json").write_text(json.dumps({
+        "root": ".", "host": "127.0.0.1", "port": 8000,
+        "preview": "preview.html",
+        "layers": {"terrain": "ter", "image": "img",
+                   "heightmap": "heightmap/demo.png", "3dtiles": "i3t/tileset.json",
+                   "clt": "ter.clt"},
+    }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    log(f"demo: {'OK' if ok else 'PARTIAL'} -> {out}")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="cesiumlab.demo")
-    ap.add_argument("--root", required=True)
+    ap.add_argument("--root", default=None,
+                    help="已有数据根目录（仅生成 preview.html）")
+    ap.add_argument("--out", default=None,
+                    help="一键生成完整演示数据目录（缺省 ./demo）")
+    ap.add_argument("--maxzoom", type=int, default=5)
     ap.add_argument("--terrain", default="ter")
     ap.add_argument("--image", default="img")
     ap.add_argument("--image-tiletrans", default="tms", choices=["tms", "google"])
-    ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
-    generate(args.root, args.terrain, args.image, args.image_tiletrans, args.out)
+    if args.root and args.out is None:
+        generate(args.root, args.terrain, args.image, args.image_tiletrans, None)
+        return 0
+    out = args.out or "demo"
+    build_demo(out, maxzoom=args.maxzoom)
     return 0
 
 

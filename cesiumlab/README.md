@@ -1,6 +1,6 @@
 # CesiumLab 地理信息基础数据处理平台（净室复刻 · M1 首期已开工）
 
-> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　所属里程碑：**M1**　｜　状态：🔨 首期进行中（五类精确级任务已实现，pytest 31/31 通过）
+> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　所属里程碑：**M1**　｜　状态：✅ 首期完成（五类精确级任务 + .clt 存储 + 分发服务 + CesiumJS 预览，pytest 32/32 通过）；二期五类任务待开工
 
 ## 定位
 
@@ -76,7 +76,7 @@
 
 ## 当前状态
 
-🔨 **首期进行中（2026-12-28 开工，「五类精确级任务先行」）**。pytest **31/31 通过**。
+✅ **首期完成（2026-12-28 开工，2026-12-29 收尾）**。pytest **32/32 通过**。二期五类任务（osgb/model/pdtile_v4/i3dm/3dgs）待明确开工指令。
 
 **已实现**（`src/cesiumlab/`，净室：仅依据 specs/00–05 逆向规格，不含原站任何二进制/资源）：
 
@@ -91,7 +91,7 @@
 | `tasks/imageandterrain.py` | 地形影像合并：根级自动判定（单瓦片覆盖数据范围）、ENU 局部坐标 + 根 transform（ENU→ECEF 列主序 4×4）、裙边（bboxX/32）、隐式瓦片（`subt\x01` 24 字节 subtree 容器 + 可用性位流）/显式树、glb/b3dm（28 字节头）、缺影像白模回退 | #6 |
 | `quantizedmesh.py` | quantized-mesh 1.0 编码器（88 字节头、zigzag、高水位重编号、四边索引）+ 独立解码器 | #4 |
 | `server.py` | 分发服务：CORS/Content-Type/Range(206/416)/HEAD/OPTIONS/路径穿越防护（含 URL 编码变体） | #7 |
-| `demo.py` | `python -m cesiumlab.demo --root <dir>` 生成 CesiumJS 预览页（CesiumTerrainProvider + TMS/UrlTemplate 影像，按 meta.json 自动飞行） | #1/#8 |
+| `demo.py` | `python -m cesiumlab.demo --out <dir>` 一键生成演示数据目录（合成 DEM → 五类任务输出 → `.clt` 往返 → `preview.html` + `serve.json`）；`--root <dir>` 仅重生成预览页 | #1/#8 |
 | `geo/` | TileScheme（4326/3857，tmscompatible）+ GeoTiff 读取（tifffile，无系统 GDAL） | — |
 
 **已知的诚实标注（未实现/降级项）**：
@@ -105,9 +105,10 @@
 ```bash
 pip install -e ./cesiumlab[test]
 python -m cesiumlab --task task.json          # 五类任务（terrain/image/heightmap/imageandterrain/tile2tile）
-python -m cesiumlab.demo --root <数据目录>    # 生成 preview.html
+python -m cesiumlab.demo --out ./demo        # 一键生成完整演示数据目录（AC #1）
+python -m cesiumlab.demo --root <数据目录>    # 仅生成 preview.html
 python -m cesiumlab serve --root <数据目录> --port 8000   # 分发服务，浏览器打开 /preview.html
-cd cesiumlab && python -m pytest tests -q     # 31 项自动化测试
+cd cesiumlab && python -m pytest tests -q     # 32 项自动化测试
 ```
 
 按仓库协作约定：二期五类任务在你明确下达开工指令前不编写代码。
