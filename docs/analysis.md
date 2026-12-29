@@ -41,6 +41,16 @@ Windows 运行时 bundle：`cesiumlab4_4.0.17/EarthVisLabApps/cesiumlab/4.0.17/`
 - specs/04：imageandterrain 隐式瓦片 subtree 24 字节容器 + 可用性位流、glb/b3dm 头、裙边（bboxX/32）、白模回退、google 影像翻转查找、非 4326 拒绝——均被独立解析器断言验证。
 - specs/05 §2 加密 taskjson 分支：如实报"首期不支持"。
 
+## 实现与回归验证（M1 二期）
+
+2026-12-29 二期五类任务实现完成（`cesiumlab/src/cesiumlab/tasks/{osgb,model,pdtile,i3dm,gs3d}.py` + `gltf.py` + `readers.py`），**pytest 56/56 通过**（首期 32 + 二期 24）：
+
+- specs/06：osgb → 每 folder glb/b3dm、`generatetool=osgb2tiles5@www.cesiumlab.com`、根 transform/box、`reverseTriangle` 绕序翻转、`outPutb3dm` 28 字节头、`mergeTop` 顶层顶点数=子瓦片之和、`cache.db` `[tiles](id,json,bin BLOB)` + `recover` 重建、`enuPerTile` 逐瓦片 transform。
+- specs/07：model → `lod` 八叉树叶子三角形总数=源（无丢失）、geometricError 逐层递减；`nolod` 单层合批；`gltf` 单 `model.glb`；b3dm 头合法；`origin` 根 transform。
+- specs/08：pdtile_v4 → LAS 1.2/1.4、CSV、SHP/DBF 读取；pnts 28 字节头；各瓦片 POINTS_LENGTH 总和=输入点数；位置解码（RTC_CENTER+POSITION→根 ENU）误差 ≤ 1e-2m；BatchTable 含 Classification/Intensity/GpsTime；RGB；`maxZoom`/`maxPointCount`；cache+skipImport 续跑；`method=s2` 告警回退。
+- specs/09：i3dm → 32 字节头、gltfFormat=1、INSTANCES_LENGTH=点数、EAST_NORTH_UP、位置（根 ENU + xOffset）误差 ≤ 1e-2m、heading→NORMAL_RIGHT、scale/height/字段驱动、BatchTable 属性列、tileset transform/box。
+- specs/10：3dgs → PLY binary/ascii 读取；tileset 1.1 + 4 扩展串；glb `KHR_gaussian_splatting`（POSITION/_ROTATION/_SCALE/_OPACITY/COLOR_0，POINTS）；splat 总数守恒、叶子 ≤ maxPointCount；opacity/scale/color/quaternion 数值往返。
+
 ## 尚未覆盖（后续按需）
 
 - 任务服务器协议（`server.exe` 与 exe 间 ZeroMQ/gRPC 细节）、Electron 三维预览功能清单

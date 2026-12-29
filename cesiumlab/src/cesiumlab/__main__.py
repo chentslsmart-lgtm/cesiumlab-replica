@@ -14,7 +14,7 @@ from .tasks import load_task, run_task
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="cesiumlab",
-        description="CesiumLab 基础数据处理平台复刻（M1 首期：五类精确级任务）",
+        description="CesiumLab 基础数据处理平台复刻（M1：五类精确级任务 + 二期五类模型/点云任务）",
     )
     sub = ap.add_subparsers(dest="cmd")
     sp = sub.add_parser("serve", help="瓦片数据分发服务（CORS/Range/防穿越）")
@@ -26,6 +26,8 @@ def main(argv=None) -> int:
     ap.add_argument("--taskname", default="")
     ap.add_argument("--taskserver", default="")
     ap.add_argument("--inputinfo", default="")
+    ap.add_argument("--recover", action="store_true",
+                    help="osgb 断点续跑：从 cache.db 恢复（对照 specs/06 §2）")
     args = ap.parse_args(argv)
 
     if args.cmd == "serve":
@@ -38,6 +40,8 @@ def main(argv=None) -> int:
     task = load_task(args.task)
     if task is None:
         return 1
+    if args.recover:
+        task["recover"] = True
     ok = run_task(task)
     print("finished" if ok else "failed")
     return 0 if ok else 1

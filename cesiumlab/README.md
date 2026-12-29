@@ -1,6 +1,6 @@
 # CesiumLab 地理信息基础数据处理平台（净室复刻 · M1 首期已开工）
 
-> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　所属里程碑：**M1**　｜　状态：✅ 首期完成（五类精确级任务 + .clt 存储 + 分发服务 + CesiumJS 预览，pytest 32/32 通过）；二期五类任务待开工
+> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　所属里程碑：**M1**　｜　状态：✅ 二期完成（首期五类 + 二期五类任务全部实现，pytest 56/56 通过；2026-12-29）
 
 ## 定位
 
@@ -22,7 +22,7 @@
 
 > **首期范围已冻结（2026-12-28 你确认「五类精确级任务先行」）**：
 > - ✅ 首期实现：`terrain` / `image` / `heightmap` / `imageandterrain` / `tile2tile` 五类任务 + `.clt` 紧凑存储（sqlite）与散列存储 + 分发服务 + CesiumJS 预览。
-> - ⏭ 二期另行开工：`osgb` / `model` / `pdtile_v4`(点云) / `i3dm` / `3dgs`。
+> - ✅ 二期已完成（2026-12-29 你确认「二期全部开工」）：`osgb` / `model` / `pdtile_v4`(点云) / `i3dm` / `3dgs` 五类任务，架构与任务 JSON 契约对齐 specs/06–10（实现边界见「已知的诚实标注」）。
 > - 首期技术选型：Python 3 包 `cesiumlab`（tifffile + numpy + pyproj + pillow，无系统 GDAL 依赖），CLI `python -m cesiumlab --task=task.json` 对齐官方任务 JSON/信封结构（specs 01–05、08）。
 
 **核心必做（首期建议验收范围）**
@@ -74,41 +74,67 @@
 7. **分发服务**：HTTP 返回正确 Content-Type/CORS；Range 请求生效；路径穿越（含 URL 编码变体）返回 400/404。
 8. **预览**：浏览器加载地形/影像/3D Tiles 无未捕获脚本错误；CI 对应 job 绿色并上传演示产物。
 
+以下为**二期范围已冻结的量化验收标准**（2026-12-29 确认「二期全部开工」）：
+
+9. **osgb 倾斜模型切片**（specs/06）：OBJ/MTL 目录（`Data/<folder>/<folder>.obj`）→ 每 folder 一个 b3dm/glb 瓦片 + `tileset.json`（`generatetool=osgb2tiles5@www.cesiumlab.com`、根 transform、refine）；`outPutb3dm` 切换 b3dm（28 字节头）/glb；`reverseTriangle` 翻转三角形绕序；`mergeTop` 将子瓦片合并到顶层；`cache.db` 表结构符合 `CREATE TABLE if not exists [<table>] (id, json, bin BLOB)` 且 `recover` 可续跑。验收：b3dm/glb 头合法；顶点位置与源 OBJ 一致（差 ≤ 1e-3m）；mergeTop 后顶层顶点数 = 各子瓦片之和；cache.db 行数 = 瓦片数。
+10. **model 通用模型切片**（specs/07）：OBJ（单/多文件）→ 三路径 `lod`（八叉树 + tileset 层级 + geometricError 递减）/ `nolod`（单层合批）/ `gltf`（单 glb）；`outPutb3dm` 生效；`tileset.json` root boundingVolume 覆盖源 bbox。验收：三模式结构合法；lod 叶子顶点总数 = 源顶点数（无丢失）；b3dm/glb 头合法。
+11. **pdtile_v4 点云切片**（specs/08）：LAS 1.2 / CSV / SHP 点 → quadtree `.pnts` + `tileset.json`；`maxPointCount` 控制叶子点数上限、`maxZoom` 限制深度；`saveColor` 输出 RGB；`fields` 写入 BatchTable；`enuRoot` 决定根 ENU 原点。验收：pnts 28 字节头（`pnts`）、各瓦片 `POINTS_LENGTH` 总和 = 输入点数（无丢失）、位置解码误差 ≤ 1e-2m、BatchTable 含所选字段。
+12. **i3dm 实例模型切片**（specs/09）：点 CSV/SHP + 模型 glb → `.i3dm`（32 字节头 `i3dm`、gltfFormat）+ `tileset.json`；`heading/scale/height/xOffset/yOffset/zOffset` 支持 `[min,max]` 随机或按字段驱动；`terrains` 可选高程修正。验收：i3dm 头合法、`INSTANCES_LENGTH` = 点数、实例位置/朝向与输入一致（≤ 1e-2）、BatchTable 含属性字段。
+13. **3dgs 切片**（specs/10）：3DGS `.ply`（binary_little_endian/ascii）→ 3D Tiles 1.1 瓦片化 glb（`KHR_gaussian_splatting`；`extensionsUsed` 含 `3DTILES_content_gltf` / `KHR_gaussian_splatting` / `KHR_gaussian_splatting_compression_spz_2` / `KHR_spz_gaussian_splats_compression`，`extensionsRequired` 含 `3DTILES_content_gltf` / `KHR_gaussian_splatting`——SPZ 压缩未实现，如实降级）+ `tileset.json`（version 1.1、root transform/box/geometricError）；`maxPointCount`/`maxZoom` 控制切分。验收：tileset 1.1 与扩展串一致；glb 内高斯数量总和 = 输入 splat 数；叶子瓦片 splat 数 ≤ maxPointCount。
+
 ## 当前状态
 
-✅ **首期完成（2026-12-28 开工，2026-12-29 收尾）**。pytest **32/32 通过**。二期五类任务（osgb/model/pdtile_v4/i3dm/3dgs）待明确开工指令。
+✅ **二期完成（2026-12-29 开工并收尾）**。首期（2026-12-28 开工，2026-12-29 收尾）已完成。pytest **56/56 通过**（首期 32 + 二期 24）。
 
-**已实现**（`src/cesiumlab/`，净室：仅依据 specs/00–05 逆向规格，不含原站任何二进制/资源）：
+**已实现**（`src/cesiumlab/`，净室：仅依据 specs/00–10 逆向规格，不含原站任何二进制/资源）：
+
+首期（五类精确级任务）：
 
 | 模块 | 说明 | 验收标准 |
 |---|---|---|
-| `storage/sqlite.py` | `.clt` 紧凑存储：精确 DDL、`md5=md5(path)`、无条件 gzip、`infos={"zip":true}`、commitCount 批提交 | #2（字节级往返一致） |
+| `storage/sqlite.py` | `.clt` 紧凑存储：精确 DDL、`md5=md5(path)`、无条件 gzip、`infos={"zip":true}`、commitCount 批提交 | #2 |
 | `storage/file.py` | 散列存储（对照 TilesStorageFile） | #2 |
 | `tasks/tile2tile.py` | loose ⇄ `.clt` 双向转换（读时自动 gunzip） | #2 |
 | `tasks/image.py` | 影像切片：4326/3857、256/512/1024、全金字塔 z0..zmax、透明背景、`tilemapresource.xml` + `meta.json`、google/tms | #3 |
-| `tasks/terrain.py` | 地形切片：tilesize=65=区间数（N+1 共享边顶点网格）、tmscompatible、google 翻转、gzip 可选、`layer.json`（available 逐级矩形）+ `meta.json`（latLonBounds=源数据真实范围） | #4 |
-| `tasks/heightmap.py` | 16 位灰度 PNG 高度图：ENU 网格（row0=北）、FLT_MAX 哨兵→像素 0、`.uesetting` 公式（specs/03 §7 float32 精度复刻） | #5 |
-| `tasks/imageandterrain.py` | 地形影像合并：根级自动判定（单瓦片覆盖数据范围）、ENU 局部坐标 + 根 transform（ENU→ECEF 列主序 4×4）、裙边（bboxX/32）、隐式瓦片（`subt\x01` 24 字节 subtree 容器 + 可用性位流）/显式树、glb/b3dm（28 字节头）、缺影像白模回退 | #6 |
+| `tasks/terrain.py` | 地形切片：tilesize=65=区间数（N+1 共享边顶点网格）、tmscompatible、google 翻转、gzip 可选、`layer.json` + `meta.json` | #4 |
+| `tasks/heightmap.py` | 16 位灰度 PNG 高度图：ENU 网格（row0=北）、FLT_MAX 哨兵→像素 0、`.uesetting` 公式（float32 精度复刻） | #5 |
+| `tasks/imageandterrain.py` | 地形影像合并：根级自动判定、ENU 局部坐标 + 根 transform、裙边（bboxX/32）、隐式瓦片（`subt\x01` 24 字节 subtree）/显式树、glb/b3dm（28 字节头）、缺影像白模回退 | #6 |
 | `quantizedmesh.py` | quantized-mesh 1.0 编码器（88 字节头、zigzag、高水位重编号、四边索引）+ 独立解码器 | #4 |
-| `server.py` | 分发服务：CORS/Content-Type/Range(206/416)/HEAD/OPTIONS/路径穿越防护（含 URL 编码变体） | #7 |
-| `demo.py` | `python -m cesiumlab.demo --out <dir>` 一键生成演示数据目录（合成 DEM → 五类任务输出 → `.clt` 往返 → `preview.html` + `serve.json`）；`--root <dir>` 仅重生成预览页 | #1/#8 |
+| `server.py` | 分发服务：CORS/Content-Type/Range(206/416)/HEAD/OPTIONS/路径穿越防护 | #7 |
+| `demo.py` | `python -m cesiumlab.demo --out <dir>` 一键生成演示数据目录（五类任务 + `.clt` 往返 + `preview.html` + `serve.json`） | #1/#8 |
 | `geo/` | TileScheme（4326/3857，tmscompatible）+ GeoTiff 读取（tifffile，无系统 GDAL） | — |
 
+二期（五类模型/点云任务）：
+
+| 模块 | 说明 | 验收标准 |
+|---|---|---|
+| `tasks/osgb.py` | 倾斜模型切片：OBJ/MTL 目录 → 每 folder 一个 glb/b3dm + tileset（`generatetool=osgb2tiles5@www.cesiumlab.com`、根 transform、ADD）；`in_srs`（ENU/EPSG）+ `srsorigin`；`reverseTriangle`、`outPutb3dm`、`mergeTop`（顶层合并内容）、`enuPerTile`（逐瓦片 transform）、`cache.db`（`[tiles](id,json,bin BLOB)`）+ `recover` 续跑 | #9 |
+| `tasks/model.py` | 通用模型切片：OBJ（单/多文件）→ `lod`（八叉树细分 + 逐层 geometricError 递减）/`nolod`（单层合批）/`gltf`（单 glb）；`outPutb3dm`；`origin` 根 transform | #10 |
+| `tasks/pdtile.py` | 点云切片（`pdtile_v4`）：LAS 1.2/1.4 + CSV + SHP/DBF → 简单四叉树 `.pnts` + tileset；`maxPointCount`/`maxZoom`；`saveColor` RGB；`fields` → BatchTable；`enuRoot`；`cach.sqlite` 缓存 + `skipImport` 续跑；`method=s2` 告警回退 | #11 |
+| `tasks/i3dm.py` | 实例模型切片：CSV/SHP 点 + 模型 glb → `.i3dm`（32 字节头、gltfFormat=1、EAST_NORTH_UP）+ tileset（根 transform/box）；`heading/scale/height/xOffset/yOffset/zOffset` 支持 `[min,max]` 随机或字段驱动；`terrains` 高程修正；BatchTable 属性列 | #12 |
+| `tasks/gs3d.py` | 3DGS 切片：`.ply`（binary/ascii）→ 3D Tiles 1.1 四叉树瓦片化 glb（`KHR_gaussian_splatting`，POSITION/_ROTATION/_SCALE/_OPACITY/COLOR_0，POINTS）+ tileset 1.1（4 扩展串、`extensionsRequired` 含 content_gltf + gaussian_splatting）；`maxPointCount`/`maxZoom`；`origin` 根 transform | #13 |
+| `gltf.py` | 共用 GLB 构建器（accessor/texture/material/mesh/node/extensions）+ b3dm 封装 + ENU 变换/box 工具 + GLB 解析读取（测试用） | — |
+| `readers.py` | 净室读取器：OBJ/MTL、LAS 1.2/1.4（格式 0–3/6–7）、CSV 点、SHP/DBF 点、3DGS PLY | — |
+
 **已知的诚实标注（未实现/降级项）**：
-- `imageandterrain` 首期仅支持散列目录输入（`.pak`/sqlite 输入未实现）；纹理压缩仅 jpgorpng（PNG 原样嵌入），webp/ktx2/dxt/draco 未做。
+- `imageandterrain` 仅支持散列目录输入（`.pak`/sqlite 输入未实现）；纹理压缩仅 jpgorpng（PNG 原样嵌入），webp/ktx2/dxt/draco 未做。
 - `terrain`/`image` 的 sqlite/minio/mongodb/postgres 输出序列化未实现（file 输出完整；`.clt` 经 tile2tile 可达 sqlite）。
-- heightmap 的 terrain 源仅 GDAL 栅格（STGdalInput 语义）；`.pak`/散列 terrain/3D Tiles 源未实现；非 4326 栅格用点变换采样替代 GDAL warp（已注明偏差）。
+- heightmap 的 terrain 源仅 GDAL 栅格（STGdalInput 语义）；`.pak`/散列 terrain/3D Tiles 源未实现；非 4326 栅格用点变换采样替代 GDAL warp。
 - AC #8 的浏览器端人工验证（页面无脚本错误）需真实浏览器，CI 仅保证预览页生成与服务可用性。
-- 二期（未开工）：`osgb` / `model` / `pdtile_v4` / `i3dm` / `3dgs`。
+- **二期实现边界**：
+  - `osgb`：`.osgb` 二进制场景图不解析（几何输入为 OBJ/MTL，同一处理管线）；Draco/KTX2/纹理压缩未实现；`tileNameType` 接受但不影响命名；`skipPerTile`/`skipExist` 未实现；mergeTop 为全量合并（未做网格简化 simplyMesh）。
+  - `model`：仅 OBJ 输入（FBX/SKP/IFC/CLM/SHP/DATASMITH 导入插件未实现）；meshopt/Draco/纹理压缩未实现；属性 BatchTable、SHP 纹理投影、scenetree 复用未实现。
+  - `pdtile_v4`：`method=s2`（S2 球面切分）未实现（告警回退 simple）；Draco 点云压缩未实现；LAZ 不支持；`next3dtiles`/`meshopt` 键未实现。
+  - `i3dm`：模型输入仅 `.glb`（`.gltf` 外引未实现）；点输入 CSV/SHP（其他 GDAL 矢量未实现）；tile 聚类为单瓦片（未做空间聚类分块）。
+  - `3dgs`：SPZ 压缩未实现（`spz` 标志接受，输出未压缩 KHR_gaussian_splatting 属性；tileset 仍按 specs/10 列出 4 个扩展串，`extensionsRequired` 如实只要求 content_gltf + gaussian_splatting）；COLMAP 目录输入 / metadata.xml 地理参考 / histogramParms 过滤 / task2 单 glb 模式未实现。
 
 **使用方式**：
 ```bash
 pip install -e ./cesiumlab[test]
-python -m cesiumlab --task task.json          # 五类任务（terrain/image/heightmap/imageandterrain/tile2tile）
+python -m cesiumlab --task task.json          # 十类任务：terrain/image/heightmap/imageandterrain/tile2tile/osgb/model/pdtile_v4/i3dm/3dgs
+python -m cesiumlab --task task.json --recover  # osgb 从 cache.db 续跑
 python -m cesiumlab.demo --out ./demo        # 一键生成完整演示数据目录（AC #1）
 python -m cesiumlab.demo --root <数据目录>    # 仅生成 preview.html
 python -m cesiumlab serve --root <数据目录> --port 8000   # 分发服务，浏览器打开 /preview.html
-cd cesiumlab && python -m pytest tests -q     # 32 项自动化测试
+cd cesiumlab && python -m pytest tests -q     # 56 项自动化测试
 ```
-
-按仓库协作约定：二期五类任务在你明确下达开工指令前不编写代码。
