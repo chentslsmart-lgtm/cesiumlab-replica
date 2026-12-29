@@ -65,8 +65,11 @@ class TilesStorageSqlite:
         self.db = sqlite3.connect(self.path)
         for ddl in (_DDL_TILES, _DDL_INDEX, _DDL_INFOS):
             self.db.execute(ddl)
-        # 官方 config 硬编码写 {"zip": true}（FUN_18000c2e0）
-        self.db.execute("replace into infos values(?)", (json.dumps({"zip": True}),))
+        # 官方 config 硬编码写 {"zip": true}（FUN_18000c2e0）；已存在则不重复写入
+        # （读取已有 .clt 时 config 也会被调用，避免 infos 表追加重复行）
+        row = self.db.execute("select count(*) from infos").fetchone()
+        if not row or row[0] == 0:
+            self.db.execute("replace into infos values(?)", (json.dumps({"zip": True}),))
         self.db.commit()
         self.ziped = True
         return True

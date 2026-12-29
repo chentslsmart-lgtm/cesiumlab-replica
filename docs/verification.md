@@ -1,0 +1,111 @@
+# 验收手册（M1 CesiumLab 复刻）
+
+> 面向：产品负责人 / 验收人。按本手册从「机器自动验证」到「人工浏览器预览」逐级验收；每步给出命令与期望输出。
+> 验收标准（AC #1–#13）定义见 [`../cesiumlab/README.md`](../cesiumlab/README.md)。
+
+## 0. 环境准备
+
+```bash
+# 仓库根目录：/Users/a1-6/Desktop/research/cesiumlab
+cd cesiumlab
+pip install -e ".[test]"        # 或从仓库根：pip install -e "./cesiumlab[test]"
+```
+
+依赖：Python ≥ 3.10（CI 用 3.13）、tifffile、numpy、pyproj、pillow、pytest。**不需要**系统 GDAL、laspy、pyshp 等外部库。
+
+## 1. 自动化测试（AC #1–#13 的机器验证）
+
+```bash
+cd cesiumlab && python -m pytest tests -q
+# 期望：56 passed
+```
+
+测试文件 ↔ 验收标准对照：
+
+| 测试文件 | 覆盖的 AC | 关键断言 |
+|---|---|---|
+| `tests/test_storage_tile2tile.py` | #2 | `.clt` DDL / `md5=md5(path)` / 无条件 gzip / `infos={"zip":true}`；打包→解包字节级一致 |
+| `tests/test_image.py` | #3 | 4326/3857 方案数学、google/tms 翻转、范围外透明、±2DN |
+| `tests/test_terrain.py` | #4 | quantized-mesh 88 字节头、顶点反算高程 ≤1m、相邻瓦片公共边一致 |
+| `tests/test_heightmap.py` | #5 | 16 位 PNG、`.uesetting` 公式、像素反算高程 ≤1m、范围外为 0 |
+| `tests/test_imageandterrain.py` | #6 | 根级判定、隐式瓦片 subtree 容器/位流、glb/b3dm 头、裙边、白模回退 |
+| `tests/test_server.py` | #7 / #8 / #1 | CORS、Range(206/416)、防穿越、HEAD/OPTIONS；`test_demo_build_one_click` 一键演示目录 + `.clt` 往返 |
+| `tests/test_osgb.py` | #9 | `generatetool=osgb2tiles5@…`、顶点位置 ≤1e-3、`reverseTriangle`、`outPutb3dm`、`mergeTop`、`cache.db`+`recover`、`enuPerTile` |
+| `tests/test_model.py` | #10 | lod 八叉树叶子三角形总数=源、geometricError 递减、nolod/gltf 两路径、b3dm、`origin` transform |
+| `tests/test_pdtile.py` | #11 | LAS/CSV 读取、pnts 28 字节头、点数守恒、位置误差 ≤1e-2m、BatchTable 字段、RGB、`maxZoom`、cache+skipImport |
+| `tests/test_i3dm.py` | #12 | 32 字节头、INSTANCES_LENGTH=点数、位置 ≤1e-2m、heading→NORMAL_RIGHT、scale/height/字段驱动、BatchTable |
+| `tests/test_gs3d.py` | #13 | tileset 1.1 扩展串、`KHR_gaussian_splatting` glb、splat 数守恒、opacity/scale/color/quaternion 数值往返 |
+| `tests/test_readers.py` | 二期读取器 | OBJ 负索引/MTL、LAS 1.4 格式 6、CSV、SHP/DBF |
+
+## 2. 一键演示 + 浏览器预览（人工验收 AC #1 / #6 / #8）
+
+```bash
+cd cesiumlab
+python -m cesiumlab.demo --out ./demo_out     # 合成 DEM → 五类任务 → .clt 往返 → preview.html + serve.json
+python -m cesiumlab serve --root ./demo_out --port 8000
+# 浏览器打开 http://127.0.0.1:8000/preview.html
+```
+
+期望：
+- `demo_out/` 下出现 `ter/`（20 个 `.terrain` + `layer.json` + `meta.json`）、`img/`（20 个 PNG + `tilemapresource.xml` + `meta.json`）、`heightmap/demo.png` + `demo.uesetting`、`i3t/`（`tileset.json` + `content0/*.glb` + `subtrees0/*.subtree`）、`ter.clt`、`ter_unpacked/`、`preview.html`、`serve.json`。
+- 浏览器中 CesiumJS（CDN 加载，需联网）定位到 lon 100–112 / lat 28–40 区域，地形有起伏、叠加灰度影像；控制台无未捕获脚本错误。
+- 说明：自动化已验证页面生成、服务 200/CORS、瓦片可访问；**真实浏览器渲染需人工确认**（AC #8 的诚实边界）。
+
+## 3. 手工 CLI 任务（可选，验证任务 JSON 契约）
+
+用演示 DEM 手工跑一次地形切片：
+
+```bash
+cd cesiumlab
+cat > /tmp/terrain_task.json <<'EOF'
+{
+  "type": "terrain",
+  "inputs": [{"files": ["demo_out/src/demo_dem.tif"], "maxzoom": 4}],
+  "outputs": [{"type": "terrain", "serialize": {"type": "file", "path": "demo_out/ter_check", "tiletrans": "tms"}}],
+  "tilescheme": {"type": "4326", "tilesize": 65, "tmscompatible": true}
+}
+EOF
+python -m cesiumlab --task /tmp/terrain_task.json
+# 期望：日志含 "task config success" ... 最后输出 "finished"；生成 demo_out/ter_check/4/... 与 layer.json
+```
+
+其它任务类型（`osgb` / `model` / `pdtile_v4` / `i3dm` / `3dgs` / `image` / `heightmap` / `imageandterrain` / `tile2tile`）的 task JSON 键见 `tests/test_*.py` 中的 `task = {...}` 示例；`osgb` 可加 `--recover` 从 `cache.db` 续跑。
+
+## 4. 产物独立检查（不依赖本仓库代码）
+
+```bash
+# .clt 表结构与内容（AC #2）
+sqlite3 demo_out/ter.clt ".schema"
+#   期望：CREATE TABLE tiles (md5 VARCHAR(16), path text, tile blob, type VARCHAR(20));
+#         CREATE UNIQUE INDEX tiles_md5key ON tiles (md5);
+#         CREATE TABLE infos (params text);
+sqlite3 demo_out/ter.clt "select count(*) from infos; select params from infos;"   # 1 行 {"zip": true}
+sqlite3 demo_out/ter.clt "select path, type, length(tile) from tiles limit 3;"    # path 以 / 分隔，type=file
+
+# 分发服务头与 Range（AC #7）
+curl -sI http://127.0.0.1:8000/ter/0/1/0.terrain | grep -i "content-type\|access-control"
+#   期望：application/vnd.quantized-mesh；Access-Control-Allow-Origin: *
+curl -s -D - -o /dev/null -H "Range: bytes=0-99" http://127.0.0.1:8000/ter/layer.json | grep -i "HTTP/\|content-range"
+#   期望：HTTP/1.1 206 Partial Content；Content-Range: bytes 0-99/...
+curl -s -o /dev/null -w "%{http_code}\n" --path-as-is http://127.0.0.1:8000/../README.md   # 期望 403/404
+```
+
+`.terrain` 头（quantized-mesh）可自行核对：文件首 3 个 double 为 ECEF 中心，接着 2 个 float 为 minH/maxH（specs/01 §8）。
+
+## 5. 远端 CI
+
+GitHub Actions：<https://github.com/chentslsmart-lgtm/cesiumlab-replica/actions>
+- job `M1 cesiumlab — five precise tasks (pytest)`：`pytest tests -q` + `python -m cesiumlab.demo --out demo_out` + 上传 Artifacts `cesiumlab-demo`（即 `demo_out` 目录，保留 7 天）。
+- 绿色 = 自动化验证通过；下载 artifact 可离线检查演示产物。
+
+## 6. 验收结论判定
+
+| 层级 | 判定方式 | 本轮状态（2026-12-29） |
+|---|---|---|
+| 自动化测试（AC #1–#7、#9–#13） | `pytest` 56/56 通过 | ✅ |
+| 一键演示目录（AC #1） | `python -m cesiumlab.demo --out` 产出完整目录 | ✅ |
+| 分发服务（AC #7） | 200/CORS/206/403 实测 | ✅ |
+| 浏览器渲染（AC #6 / #8） | 打开 `preview.html` 人工确认无脚本错误 | ⚠️ 待人工在浏览器确认 |
+| 远端 CI | Actions 绿色 + artifact 可下载 | 以 Actions 页面为准（匿名 API 限流，无法代查） |
+
+诚实边界（未实现/降级项）以 `cesiumlab/README.md`「已知的诚实标注」为准，验收时按该清单核对是否可接受。
