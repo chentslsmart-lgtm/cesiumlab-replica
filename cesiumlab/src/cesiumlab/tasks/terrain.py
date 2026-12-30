@@ -78,6 +78,56 @@ def _sample_tile(tif: GeoTiff, scheme, t: Tile, n_grid: int) -> np.ndarray | Non
     return np.where(mask, grid, 0.0)
 
 
+def _root_tiles(scheme):
+    """z=0 应有的根瓦片（specs/01 §5 missedTopTile）：4326 tmscompatible 为 2×1，其余 1×1。"""
+    if scheme.EPSG == 4326 and getattr(scheme, "tmscompatible", True):
+        return [(0, 0), (1, 0)]
+    return [(0, 0)]
+
+
+def _descendant_ranges(level_tiles, z: int, x: int, y: int, zl: int):
+    """level_tiles（zl 级 (tx,ty) 集合）中属于瓦片 (z,x,y) 后代的矩形列表。
+
+    返回 [{startX,startY,endX,endY}]（TMS y，同行相邻 x 合并、同列同宽相邻行合并）。
+    """
+    k = zl - z
+    rows = {}
+    for tx, ty in level_tiles:
+        if (tx >> k) == x and (ty >> k) == y:
+            rows.setdefault(ty, []).append(tx)
+    rects = []
+    for ty in sorted(rows):
+        xs = sorted(rows[ty])
+        runs = []
+        s = e = xs[0]
+        for v in xs[1:]:
+            if v == e + 1:
+                e = v
+            else:
+                runs.append((s, e))
+                s = e = v
+        runs.append((s, e))
+        for s, e in runs:
+            if rects and rects[-1]["startX"] == s and rects[-1]["endX"] == e \
+                    and rects[-1]["endY"] == ty - 1:
+                rects[-1]["endY"] = ty
+            else:
+                rects.append({"startX": s, "startY": ty, "endX": e, "endY": ty})
+    return rects
+
+
+def _tile_metadata(z: int, x: int, y: int, produced: dict, maxzoom: int,
+                   levels: int = 10) -> dict:
+    """quantized-mesh metadata 扩展内容（Cesium metadataAvailability=10 语义）：
+    available[k] 描述 level z+k+1 上属于本瓦片后代的范围（对象形式，TMS y）。"""
+    avail = []
+    for zl in range(z + 1, min(z + levels, maxzoom) + 1):
+        avail.append(_descendant_ranges(produced.get(zl, ()), z, x, y, zl))
+    while avail and not avail[-1]:
+        avail.pop()
+    return {"available": avail}
+
+
 def run(task: dict, log=print) -> bool:
     inputs = task.get("inputs") or []
     outputs = task.get("outputs") or []
@@ -92,7 +142,9 @@ def run(task: dict, log=print) -> bool:
     storage = create_storage(ser, log=log)
     n_grid = scheme.tilesize + 1
 
-    produced = {}  # z -> [ (x,y) ]
+    # 第一遍：确定每个输入覆盖的瓦片集合（与 _sample_tile 相同的相交判定，不采样高程）
+    produced = {}  # z -> set[(x,y)]
+    prepared = []  # (tif, zmax)
     data_bounds = None  # 源数据在方案坐标系中的真实范围（meta.json 语义，非瓦片对齐）
     for item in inputs:
         files = item.get("files", [item.get("file")] if item.get("file") else [])
@@ -116,23 +168,57 @@ def run(task: dict, log=print) -> bool:
                 t1 = scheme.local_to_tile(*_scheme_bounds_max(tb), z)
                 for tx in range(t0.x, t1.x + 1):
                     for ty in range(t0.y, t1.y + 1):
-                        t = Tile(tx, ty, z)
-                        heights = _sample_tile(tif, scheme, t, n_grid)
-                        if heights is None:
+                        x0, x1b, y0, y1b = scheme.tile_bounds(Tile(tx, ty, z))
+                        if min(x1b, tb[2]) <= max(x0, tb[0]) or \
+                                min(y1b, tb[3]) <= max(y0, tb[1]):
                             continue
-                        x0, x1b, y0, y1b = scheme.tile_bounds(t)
-                        blob = encode_terrain(x0, x1b, y0, y1b, heights, z)
-                        if zip_tiles:
-                            blob = gzip_compress(blob)
-                        ty_out = ((1 << z) - 1 - ty) if tiletrans == "google" else ty
-                        storage.save_file(f"{z}/{tx}/{ty_out}.terrain", blob, "terrain")
-                        produced.setdefault(z, []).append((tx, ty))
+                        produced.setdefault(z, set()).add((tx, ty))
+            prepared.append((tif, tb, zmax))
     if not produced:
         log("terrain: no tiles produced")
         return False
+    # 缺失的 z=0 根瓦片：合成零高程瓦片（specs/01 §5 missedTopTile / setZero / metadataFor000|010）
+    missing_roots = [t for t in _root_tiles(scheme)
+                     if t not in produced.get(0, set())]
+    for t in missing_roots:
+        produced.setdefault(0, set()).add(t)
+    maxzoom = max(produced)
+    produced_sets = {z: set(v) for z, v in produced.items()}
+
+    # 第二遍：采样 → 编码（带 metadata 扩展）→ 写出
+    written = set()
+    for tif, tb, zmax in prepared:
+        for z in range(zmax, -1, -1):
+            t0 = scheme.local_to_tile(*_scheme_bounds_min(tb), z)
+            t1 = scheme.local_to_tile(*_scheme_bounds_max(tb), z)
+            for tx in range(t0.x, t1.x + 1):
+                for ty in range(t0.y, t1.y + 1):
+                    t = Tile(tx, ty, z)
+                    heights = _sample_tile(tif, scheme, t, n_grid)
+                    if heights is None:
+                        continue
+                    x0, x1b, y0, y1b = scheme.tile_bounds(t)
+                    blob = encode_terrain(
+                        x0, x1b, y0, y1b, heights, z,
+                        metadata=_tile_metadata(z, tx, ty, produced_sets, maxzoom))
+                    if zip_tiles:
+                        blob = gzip_compress(blob)
+                    ty_out = ((1 << z) - 1 - ty) if tiletrans == "google" else ty
+                    storage.save_file(f"{z}/{tx}/{ty_out}.terrain", blob, "terrain")
+                    written.add((z, tx, ty))
+    for tx, ty in sorted(missing_roots):
+        x0, x1b, y0, y1b = scheme.tile_bounds(Tile(tx, ty, 0))
+        heights = np.zeros((n_grid, n_grid))
+        blob = encode_terrain(x0, x1b, y0, y1b, heights, 0,
+                              metadata=_tile_metadata(0, tx, ty, produced_sets, maxzoom))
+        if zip_tiles:
+            blob = gzip_compress(blob)
+        ty_out = ((1 << 0) - 1 - ty) if tiletrans == "google" else ty
+        storage.save_file(f"0/{tx}/{ty_out}.terrain", blob, "terrain")
+        written.add((0, tx, ty))
     if isinstance(storage, TilesStorageFile):
-        _write_layer_json(storage, scheme, produced)
-        _write_meta_json(storage, scheme, produced, tiletrans, zip_tiles, data_bounds)
+        _write_layer_json(storage, scheme, produced_sets)
+        _write_meta_json(storage, scheme, produced_sets, tiletrans, zip_tiles, data_bounds)
     log(f"terrain: finished, levels {min(produced)}..{max(produced)}, "
         f"tiles {sum(len(v) for v in produced.values())}")
     return True

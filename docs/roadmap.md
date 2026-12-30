@@ -24,7 +24,7 @@
 | 里程碑 | 产品 / 主题 | 目录 | 前置依赖 | 当前状态 |
 |--------|-------------|------|----------|----------|
 | M0 | 调研、产品功能定义、里程碑与脚手架 CI | 仓库根目录 | 无 | ✅ 已完成（规划基线） |
-| M1 | CesiumLab 地理信息基础数据处理平台 | `cesiumlab/` | M0 | ✅ 二期完成 2026-12-29（十类任务全部实现，pytest 56/56） |
+| M1 | CesiumLab 地理信息基础数据处理平台 | `cesiumlab/` | M0 | ✅ 二期完成并验收 2026-12-30（十类任务全部实现，pytest 62/62，浏览器走查通过） |
 | M2 | TerrainRTS 地形高程数据实时切片服务平台 | `terrainrts/` | M0（可借鉴 M1 地形成果） | 📋 规划态 |
 | M3 | PointRTS 点云数据实时切片与服务平台 | `pointrts/` | M0（可借鉴 M1 点云/3D Tiles 成果） | 📋 规划态 |
 | M4 | VectorRTS 矢量数据实时切片服务平台 | `vectorrts/` | M0 | 📋 规划态 |
@@ -64,7 +64,7 @@
   4. 点云切片点数守恒；模型切片几何可解码且落在指定经纬度附近；实例化切片实例数与输入点数一致；所有 `tileset.json` 引用的内容文件存在且经 HTTP 请求返回 200。
   5. 分发服务返回正确的 Content-Type / CORS / gzip 响应头；路径穿越请求（如 `../` 编码变体）被拒绝且不返回目录外文件。
   6. 浏览器打开预览页可加载地形、影像与三维切片图层且无未捕获脚本错误（可用无头浏览器自动验证）；GitHub Actions 对应 job 绿色并上传产物。
-- **当前状态**：✅ **二期完成（2026-12-29）**。首期范围：`terrain` / `image` / `heightmap` / `imageandterrain` / `tile2tile` + `.clt` 紧凑存储 + 分发服务 + CesiumJS 预览（2026-12-28 开工，pytest 32/32）；二期范围（2026-12-29 你确认「二期全部开工」）：`osgb` / `model` / `pdtile_v4` / `i3dm` / `3dgs` 五类任务，按 specs/06–10 实现（OBJ/MTL、LAS/CSV/SHP、3DGS PLY 净室读取器；osgb cache.db+recover、model 三路径、pnts 四叉树、i3dm 实例表、3DGS 瓦片化 glb）。量化验收标准见 `cesiumlab/README.md` AC #1–#13；pytest **56/56 通过**，实现边界见 README「已知的诚实标注」。
+- **当前状态**：✅ **二期完成并完成浏览器验收（2026-12-30）**。首期范围：`terrain` / `image` / `heightmap` / `imageandterrain` / `tile2tile` + `.clt` 紧凑存储 + 分发服务 + CesiumJS 预览（2026-12-28 开工，pytest 32/32）；二期范围（2026-12-29 你确认「二期全部开工」）：`osgb` / `model` / `pdtile_v4` / `i3dm` / `3dgs` 五类任务，按 specs/06–10 实现（OBJ/MTL、LAS/CSV/SHP、3DGS PLY 净室读取器；osgb cache.db+recover、model 三路径、pnts 四叉树、i3dm 实例表、3DGS 瓦片化 glb）。量化验收标准见 `cesiumlab/README.md` AC #1–#13；pytest **62/62 通过**；2026-12-30 无头 Chrome 实测 `preview.html` 86 请求全 200、0 脚本异常、地形/影像/3D Tiles 三层正常叠加，实现边界见 README「已知的诚实标注」与 `docs/verification.md`。
 
 ---
 

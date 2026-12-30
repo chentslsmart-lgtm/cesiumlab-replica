@@ -41,20 +41,18 @@ def _render_tile(tif: GeoTiff, scheme, t: Tile, transparent: bool):
     xs = x0 + (cols + 0.5) * px_w
     rows = np.arange(ts)
     ys = y1 - (rows + 0.5) * px_h
-    # 用 sample_area 逐行带重采样：构造该 tile 的源像素栅格（宽度方向全 tile）
-    # 简化：以 tile bounds 整体重采样 tilesize×tilesize，再裁有效区
-    full = tif.sample_area((x0, y0, x1, y1), ts, ts)  # 行自北向南（y1→y0 对应 rows 0..ts）
-    valid = (full[:, :, 0:1].any(axis=2) | (full.shape[2] > 1)) & (np.abs(full).sum(axis=2) > 0)
+    # 以 tile bounds 整体重采样 tilesize×tilesize（行自北向南）
+    full = tif.sample_area((x0, y0, x1, y1), ts, ts)
+    # 源数据范围外像素必须透明：否则低层级瓦片（源数据仅占几像素）会变成大片不透明黑色，
+    # 遮挡地球与 3D Tiles 纹理（浏览器走查发现）
+    inside_x = (xs >= sx0) & (xs <= sx1)
+    inside_y = (ys >= sy0) & (ys <= sy1)
+    valid = inside_y[:, None] & inside_x[None, :]
     # 逐 band 拉伸到 uint8
     for b in range(min(3, full.shape[2])):
         band = full[:, :, b]
-        if band.max() > 0:
-            band8 = np.clip(band, 0, 255).astype(np.uint8)
-        else:
-            band8 = np.zeros_like(band, dtype=np.uint8)
-        img[:, :, b] = band8
-    # 有效区判断：重采样时范围外为 0 → 以 alpha 标记（若无 nodata 信息）
-    img[:, :, 3] = 255
+        img[:, :, b] = np.clip(band, 0, 255).astype(np.uint8)
+    img[valid, 3] = 255
     return img
 
 

@@ -99,10 +99,13 @@ class GeoTiff:
         cols = (xs - self.min_x) / self.res_x - 0.5
         rows = (self.max_y - ys) / self.res_y - 0.5
         c0 = np.floor(cols).astype(np.int64); r0 = np.floor(rows).astype(np.int64)
-        fc = cols - c0; fr = rows - r0
-        valid = (c0 >= 0) & (c0 + 1 < w) & (r0 >= 0) & (r0 + 1 < h)
-        c0s = np.clip(c0, 0, w - 2); r0s = np.clip(r0, 0, h - 2)
-        c1s = c0s + 1; r1s = r0s + 1
+        # 行/列方向分别广播成 (out_h, 1) 与 (1, out_w)，否则 r0s/c0s 会按元素配对
+        # 广播成 (out_h,)，每行采样同一个对角值（影像切片整片条纹的错误来源）
+        fc = (cols - c0)[None, :]
+        fr = (rows - r0)[:, None]
+        valid = ((c0 >= 0) & (c0 + 1 < w))[None, :] & ((r0 >= 0) & (r0 + 1 < h))[:, None]
+        c0s = np.clip(c0, 0, w - 2)[None, :]; c1s = c0s + 1
+        r0s = np.clip(r0, 0, h - 2)[:, None]; r1s = r0s + 1
         out = np.zeros((out_h, out_w, self.data.shape[2]), dtype=np.float64)
         d = self.data.astype(np.float64)
         for band in range(self.data.shape[2]):

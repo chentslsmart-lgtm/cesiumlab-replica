@@ -17,7 +17,7 @@ pip install -e ".[test]"        # 或从仓库根：pip install -e "./cesiumlab[
 
 ```bash
 cd cesiumlab && python -m pytest tests -q
-# 期望：56 passed
+# 期望：62 passed
 ```
 
 测试文件 ↔ 验收标准对照：
@@ -25,10 +25,10 @@ cd cesiumlab && python -m pytest tests -q
 | 测试文件 | 覆盖的 AC | 关键断言 |
 |---|---|---|
 | `tests/test_storage_tile2tile.py` | #2 | `.clt` DDL / `md5=md5(path)` / 无条件 gzip / `infos={"zip":true}`；打包→解包字节级一致 |
-| `tests/test_image.py` | #3 | 4326/3857 方案数学、google/tms 翻转、范围外透明、±2DN |
-| `tests/test_terrain.py` | #4 | quantized-mesh 88 字节头、顶点反算高程 ≤1m、相邻瓦片公共边一致 |
+| `tests/test_image.py` | #3 | 4326/3857 方案数学、google/tms 翻转、范围外透明、±2DN、二维双线性采样 |
+| `tests/test_terrain.py` | #4 | quantized-mesh 88 字节头、顶点反算高程 ≤1m、相邻瓦片公共边一致、三角绕序朝上、metadata 扩展 |
 | `tests/test_heightmap.py` | #5 | 16 位 PNG、`.uesetting` 公式、像素反算高程 ≤1m、范围外为 0 |
-| `tests/test_imageandterrain.py` | #6 | 根级判定、隐式瓦片 subtree 容器/位流、glb/b3dm 头、裙边、白模回退 |
+| `tests/test_imageandterrain.py` | #6 | 根级判定、隐式瓦片 subtree 容器/位流（含子子树文件）、glb/b3dm 头、裙边、白模回退、glTF Y-up 轴变换 |
 | `tests/test_server.py` | #7 / #8 / #1 | CORS、Range(206/416)、防穿越、HEAD/OPTIONS；`test_demo_build_one_click` 一键演示目录 + `.clt` 往返 |
 | `tests/test_osgb.py` | #9 | `generatetool=osgb2tiles5@…`、顶点位置 ≤1e-3、`reverseTriangle`、`outPutb3dm`、`mergeTop`、`cache.db`+`recover`、`enuPerTile` |
 | `tests/test_model.py` | #10 | lod 八叉树叶子三角形总数=源、geometricError 递减、nolod/gltf 两路径、b3dm、`origin` transform |
@@ -48,8 +48,22 @@ python -m cesiumlab serve --root ./demo_out --port 8000
 
 期望：
 - `demo_out/` 下出现 `ter/`（20 个 `.terrain` + `layer.json` + `meta.json`）、`img/`（20 个 PNG + `tilemapresource.xml` + `meta.json`）、`heightmap/demo.png` + `demo.uesetting`、`i3t/`（`tileset.json` + `content0/*.glb` + `subtrees0/*.subtree`）、`ter.clt`、`ter_unpacked/`、`preview.html`、`serve.json`。
-- 浏览器中 CesiumJS（CDN 加载，需联网）定位到 lon 100–112 / lat 28–40 区域，地形有起伏、叠加灰度影像；控制台无未捕获脚本错误。
-- 说明：自动化已验证页面生成、服务 200/CORS、瓦片可访问；**真实浏览器渲染需人工确认**（AC #8 的诚实边界）。
+- 浏览器中 CesiumJS（CDN 加载，需联网）定位到 lon 100–112 / lat 28–40 区域，地形有起伏、叠加分层设色影像与纹理 3D Tiles；控制台无未捕获脚本错误、网络无 4xx/5xx。
+
+### 无头浏览器实测（2026-12-30，AC #6 / #8）
+
+已使用本机 Google Chrome（SwiftShader WebGL）经 CDP 打开 `http://127.0.0.1:8000/preview.html` 完成功能走查：86 个请求全部 200（ter 22 / img 20 / i3t 31），控制台仅 `3dtiles loaded`，无 JS 异常、无 HTTP ≥400；Cesium 解码地形网格 `dotUp=+0.998`、高程 961–2198 m；画面为完整分层设色地形/影像/3D Tiles 叠加。
+
+走查中发现并修复的渲染缺陷（均已加回归测试）：
+
+| 缺陷 | 根因 | 修复 |
+|---|---|---|
+| 地形整片被背面剔除 | 三角绕序与 Cesium 球面渲染相反（dotUp=-0.97） | `quantizedmesh.py` 改为 u 东/v 北平面 CCW，并补 octvertexnormals 扩展 |
+| 影像低层级瓦片大片黑底 | `_render_tile` 源范围外 alpha=255 | 按像素中心经纬度判断范围外透明 |
+| 影像采样整行重复 | `GeoTiff.sample_area` 行列索引未二维广播 | 修正二维广播，新增采样测试 |
+| 3D Tiles 隐式瓦片 11×404 | 子子树文件缺失 + `childSubtreeAvailability` 按追加序而非 Morton 行列索引 | 生成全部可用子子树文件并修正位索引 |
+| 3D Tiles 只剩一条细带 | 3D Tiles glTF 按 Y-up 解释，glb 写了 Z-up ENU 被旋转 90° | `_build_glb` 预做 `Z_UP_TO_Y_UP`，新增 Y-up 回归测试 |
+| 预览页地形/影像未加载 | Cesium 1.119 `fromUrl` 异步 API 与 `imageryLayers.addImageryProvider` | `demo.py` 改用 `CesiumTerrainProvider.fromUrl` + `UrlTemplateImageryProvider` |
 
 ## 3. 手工 CLI 任务（可选，验证任务 JSON 契约）
 
@@ -100,12 +114,12 @@ GitHub Actions：<https://github.com/chentslsmart-lgtm/cesiumlab-replica/actions
 
 ## 6. 验收结论判定
 
-| 层级 | 判定方式 | 本轮状态（2026-12-29） |
+| 层级 | 判定方式 | 本轮状态（2026-12-30） |
 |---|---|---|
-| 自动化测试（AC #1–#7、#9–#13） | `pytest` 56/56 通过 | ✅ |
+| 自动化测试（AC #1–#7、#9–#13） | `pytest` 62/62 通过 | ✅ |
 | 一键演示目录（AC #1） | `python -m cesiumlab.demo --out` 产出完整目录 | ✅ |
 | 分发服务（AC #7） | 200/CORS/206/403 实测 | ✅ |
-| 浏览器渲染（AC #6 / #8） | 打开 `preview.html` 人工确认无脚本错误 | ⚠️ 待人工在浏览器确认 |
+| 浏览器渲染（AC #6 / #8） | 无头 Chrome 打开 `preview.html`，86 请求全 200、0 异常、三层可见 | ✅ |
 | 远端 CI | Actions 绿色 + artifact 可下载 | 以 Actions 页面为准（匿名 API 限流，无法代查） |
 
 诚实边界（未实现/降级项）以 `cesiumlab/README.md`「已知的诚实标注」为准，验收时按该清单核对是否可接受。

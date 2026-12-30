@@ -255,3 +255,116 @@ def test_non_4326_rejected(tmp_path):
                          "image": str(img),
                          "output": {"type": "file", "path": str(out)}},
                         log=lambda *_: None)
+
+
+def _bits_of(doc, binary, key):
+    obj = doc[key]
+    if "constant" in obj:
+        return None, obj["constant"]
+    vw = doc["bufferViews"][obj["bitstream"]]
+    bits = binary[vw["byteOffset"]:vw["byteOffset"] + vw["byteLength"]]
+    return [((b >> i) & 1) for b in bits for i in range(8)], obj.get("availableCount")
+
+
+def test_implicit_child_subtrees(tmp_path):
+    """maxLevel=5（相对深度 2）→ 根子树 childSubtreeAvailability 按 Morton 序指向
+    level-2 子子树（Cesium getChildSubtreeIndex = morton(x,y)）；每个可用子子树一个
+    2_<x>_<y>.subtree 文件，内含该瓦片可用位。"""
+    from cesiumlab.tasks.imageandterrain import _morton2d
+    base = tmp_path
+    _write_dem(base / "dem.tif")
+    _write_dem(base / "img.tif")
+    ter, img = base / "ter", base / "img"
+    assert run_task({"type": "terrain",
+                     "inputs": [{"files": [str(base / "dem.tif")], "maxzoom": 5}],
+                     "outputs": [{"type": "terrain",
+                                  "serialize": {"type": "file", "path": str(ter),
+                                                "tiletrans": "tms"}}],
+                     "tilescheme": {"type": "4326", "tilesize": 65,
+                                    "tmscompatible": True}}, log=lambda *_: None)
+    assert run_task({"type": "image",
+                     "inputs": [{"files": [str(base / "img.tif")], "maxzoom": 5}],
+                     "outputs": [{"type": "image",
+                                  "serialize": {"type": "file", "path": str(img),
+                                                "tiletrans": "tms"}}],
+                     "tilescheme": {"type": 4326, "tilesize": 256}},
+                    log=lambda *_: None)
+    out = base / "out"
+    assert run_task({"type": "imageandterrain", "terrain": str(ter), "image": str(img),
+                     "output": {"type": "file", "path": str(out)}},
+                    log=lambda *_: None)
+    ts = json.loads((out / "tileset.json").read_text())
+    children = ts["root"]["children"]
+    total_child_files = 0
+    for gid, node in enumerate(children):
+        it = node["implicitTiling"]
+        assert it["availableLevels"] == 3 and it["subtreeLevels"] == 2
+        root_doc, root_bin = _parse_subtree(out / f"subtrees{gid}" / "0_0_0.subtree")
+        bits, cnt = _bits_of(root_doc, root_bin, "childSubtreeAvailability")
+        assert bits is not None and cnt == sum(bits) and cnt > 0
+        assert len(bits) == 16  # cw = 2^2
+        level2_tiles = 0
+        for idx, b in enumerate(bits):
+            if not b:
+                continue
+            # 反查 Morton 索引 → (lx, ly)
+            lx, ly = next((x, y) for x in range(4) for y in range(4)
+                          if _morton2d(x, y) == idx)
+            sub_path = out / f"subtrees{gid}" / f"2_{lx}_{ly}.subtree"
+            assert sub_path.is_file(), sub_path
+            total_child_files += 1
+            doc, binary = _parse_subtree(sub_path)
+            tb, c1 = _bits_of(doc, binary, "tileAvailability")
+            assert (tb is None and c1 == 1) or (tb is not None and tb[0] == 1)
+            ca = doc["contentAvailability"][0]
+            if "constant" in ca:
+                assert ca["constant"] == 1
+            else:
+                vw = doc["bufferViews"][ca["bitstream"]]
+                assert binary[vw["byteOffset"]] & 1 == 1
+            assert doc["childSubtreeAvailability"].get("constant") == 0
+            assert (out / f"content{gid}" / f"2_{lx}_{ly}.glb").is_file()
+            level2_tiles += 1
+        assert level2_tiles == cnt
+    # 子子树文件数与根子树位流置位数一致（无多余文件）
+    root_doc, root_bin = _parse_subtree(out / "subtrees0" / "0_0_0.subtree")
+    bits0, cnt0 = _bits_of(root_doc, root_bin, "childSubtreeAvailability")
+    names = sorted(p.name for p in (out / "subtrees0").glob("2_*.subtree"))
+    assert len(names) == cnt0
+    assert total_child_files > 0
+
+
+def test_glb_y_up_for_3dtiles(implicit_out):
+    """Cesium 3D Tiles 1.1 对 glTF 内容应用 Y_UP_TO_Z_UP ((x,y,z)→(x,-z,y))；
+    glb 顶点与 node.translation 必须预做逆变换 Z_UP_TO_Y_UP，否则铺开的地形片
+    会旋转 90° 成竖直薄片（浏览器走查发现）。"""
+    import struct as _st
+    ts = json.loads((implicit_out / "tileset.json").read_text())
+    root_m = np.array(ts["root"]["transform"]).reshape(4, 4).T
+    p = implicit_out / "content0" / "0_0_0.glb"
+    gltf = _parse_glb(p)
+    # 读 BIN chunk
+    b = p.read_bytes()
+    jlen, _ = _st.unpack_from("<I4s", b, 12)
+    off = 20 + jlen
+    blen, _ = _st.unpack_from("<I4s", b, off)
+    off += 8
+    binb = b[off:off + blen]
+    bv = gltf["bufferViews"][gltf["accessors"][0]["bufferView"]]
+    pos = np.frombuffer(binb[bv["byteOffset"]:bv["byteOffset"] + bv["byteLength"]],
+                        dtype="<f4").reshape(-1, 3)
+    tr = np.array(gltf["nodes"][0]["translation"])
+    # Cesium 的 Y_UP_TO_Z_UP 逆变换回 ENU Z-up
+    enu = np.stack([pos[:, 0], -pos[:, 2], pos[:, 1]], axis=-1)
+    enu_tr = np.array([tr[0], -tr[2], tr[1]])
+    ecef = (root_m[:3, :3] @ (enu + enu_tr).T).T + root_m[:3, 3]
+    # 转回 ENU Z-up 后，顶点均值应落在 tileset 根包围盒内（而非被旋转到竖直方向）
+    box = ts["root"]["boundingVolume"]["box"]
+    enu_from_ecef = (ecef - root_m[:3, 3]) @ root_m[:3, :3]
+    center = np.array(box[:3])
+    half = np.array([box[3], box[7], box[11]])
+    assert (np.abs(enu_from_ecef.mean(axis=0) - center) <= half).all()
+    # Z-up 后水平跨度远大于垂直跨度（地形片是铺开的，不是竖直薄片）
+    span = enu.max(axis=0) - enu.min(axis=0)
+    assert span[0] > 1e5 and span[1] > 1e5
+    assert span[2] < span[0] * 0.5

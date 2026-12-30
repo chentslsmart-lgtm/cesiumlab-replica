@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import math
 import struct
 
@@ -55,11 +56,47 @@ def horizon_occlusion_point(ecef_points, ellipsoid_center=(0.0, 0.0, 0.0)):
     return (px * radii[0], py * radii[1], pz * radii[2])
 
 
+def _oct_encode_enu_normals(hs, lon_west: float, lon_east: float,
+                            lat_south: float, lat_north: float) -> bytes:
+    """按高度网格计算 ENU 顶点法线并做八面体归一化编码（Cesium octvertexnormals，
+    每顶点 2 字节，SNorm8 [-127..127]→[0..255]）。"""
+    import numpy as np
+    n_rows, n_cols = hs.shape
+    lat_mid = math.radians((lat_south + lat_north) / 2.0)
+    dx = max((lon_east - lon_west) * 111320.0 * math.cos(lat_mid) / max(n_cols - 1, 1), 1e-6)
+    dy = max((lat_north - lat_south) * 110574.0 / max(n_rows - 1, 1), 1e-6)
+    # 中心差分坡度（东向 / 北向），边界用单边差分
+    dh_de = np.zeros_like(hs, dtype=np.float64)
+    dh_dn = np.zeros_like(hs, dtype=np.float64)
+    dh_de[:, 1:-1] = (hs[:, 2:] - hs[:, :-2]) / (2 * dx)
+    dh_de[:, 0] = (hs[:, 1] - hs[:, 0]) / dx
+    dh_de[:, -1] = (hs[:, -1] - hs[:, -2]) / dx
+    dh_dn[1:-1, :] = (hs[2:, :] - hs[:-2, :]) / (2 * dy)
+    dh_dn[0, :] = (hs[1, :] - hs[0, :]) / dy
+    dh_dn[-1, :] = (hs[-1, :] - hs[-2, :]) / dy
+    nx, ny, nz = -dh_de, -dh_dn, np.ones_like(hs, dtype=np.float64)
+    inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz)
+    nx, ny, nz = nx * inv, ny * inv, nz * inv
+    l1 = np.abs(nx) + np.abs(ny) + np.abs(nz)
+    ox, oy = nx / l1, ny / l1
+    neg = nz < 0
+    sn = lambda v: np.where(v >= 0, 1.0, -1.0)
+    ox = np.where(neg, (1.0 - np.abs(oy)) * sn(ox), ox)
+    oy = np.where(neg, (1.0 - np.abs(ox)) * sn(oy), oy)
+    qx = np.clip(np.round((np.clip(ox, -1.0, 1.0) + 1.0) * 127.5), 0, 255).astype(np.uint8)
+    qy = np.clip(np.round((np.clip(oy, -1.0, 1.0) + 1.0) * 127.5), 0, 255).astype(np.uint8)
+    return np.stack([qx, qy], axis=-1).reshape(-1).tobytes()
+
+
 def encode_terrain(lon_west: float, lon_east: float, lat_south: float, lat_north: float,
-                   heights, z: int, edge_indices=None, uvs=None, normal_ext=None):
+                   heights, z: int, edge_indices=None, uvs=None, normal_ext=None,
+                   metadata=None, with_normals: bool = True):
     """编码一个 quantized-mesh 瓦片。
 
     heights: 顶点网格二维数组，row0=南（自南向北递增），col0=西；行列数=每边顶点数 N。
+    metadata: 可选 dict → 追加 metadata 扩展（id=4，payload = u32 长度 + JSON），
+      内容为 {"available": [[{startX,startY,endX,endY}, ...], ...]}（下一级起的可用范围，
+      供 CesiumTerrainProvider 动态发现可用性，对应 layer.json 的 metadataAvailability）。
     返回 bytes。
     """
     import numpy as np
@@ -111,7 +148,9 @@ def encode_terrain(lon_west: float, lon_east: float, lat_south: float, lat_north
              + zz_array(np.repeat(v, n_cols))
              + zz_array(hq.reshape(-1)))
 
-    # 三角索引：每 quad 两个三角，对角线按 (row+col)%2 交替（Cesium 惯例）
+    # 三角索引：每 quad 两个三角，对角线按 (row+col)%2 交替（Cesium 惯例）。
+    # 绕序必须是 u 东 / v 北平面逆时针（SW, SE, NW / SW, SE, NE）：
+    # 经 Cesium 1.119 实测，原生高度图网格面法线朝上（dotUp≈+0.97），顺时针会被球面背面剔除。
     N_c, N_r = n_cols, n_rows
     tris = []
     for row in range(N_r - 1):
@@ -119,9 +158,9 @@ def encode_terrain(lon_west: float, lon_east: float, lat_south: float, lat_north
             i = row * N_c + col
             j = (row + 1) * N_c + col
             if (row + col) % 2 == 0:
-                tris += [i, j, i + 1, i + 1, j, j + 1]
+                tris += [i, i + 1, j, i + 1, j + 1, j]
             else:
-                tris += [i, j, j + 1, j + 1, i + 1, i]
+                tris += [i, i + 1, j + 1, i, j + 1, j]
     tri_count = len(tris) // 3
     # 高水位编码要求顶点按首次出现次序 0,1,2,… 引入（新索引必须恰为当前最高值），
     # 行主序网格编号不满足 → 先按索引流首次出现顺序重编号，顶点属性与边索引同步重映射
@@ -165,10 +204,20 @@ def encode_terrain(lon_west: float, lon_east: float, lat_south: float, lat_north
     north = [(N_r - 1) * N_c + c for c in range(N_c)]       # 末行（北边），西→东
     mesh += edge_list(west) + edge_list(south) + edge_list(east) + edge_list(north)
 
-    # 扩展：octvertexnormals
+    # 扩展：octvertexnormals（id=1，layer.json 声明该扩展时必须逐顶点提供 2 字节，
+    # 否则 Cesium 用 (0,0) 解码为朝下法线，地形光照全黑）
+    if normal_ext is None and with_normals:
+        all_normals = _oct_encode_enu_normals(hs, lon_west, lon_east, lat_south, lat_north)
+        n2 = all_normals
+        normal_ext = b"".join(n2[2 * old:2 * old + 2] for old in order)
     if normal_ext is not None:
         body = bytes(normal_ext)
         mesh += struct.pack('<BI', 1, len(body)) + body
+    # 扩展：metadata（id=4；extensionLength = 4 + JSON 字节数，payload 首 4 字节为字符串长度）
+    if metadata is not None:
+        js = json.dumps(metadata, separators=(",", ":")).encode("utf-8")
+        body = struct.pack('<I', len(js)) + js
+        mesh += struct.pack('<BI', 4, len(body)) + body
     return header + mesh
 
 
@@ -210,9 +259,29 @@ def decode_terrain(data: bytes):
         e = list(struct.unpack_from(f'<{cnt}H', data, off)) if cnt else []
         off += 2 * cnt
         edges[name] = e
+    # 尾部扩展段：u8 id + u32 len + payload（id 1=octvertexnormals, 2=watermask, 4=metadata）
+    extensions = {}
+    while off + 5 <= len(data):
+        eid, elen = struct.unpack_from('<BI', data, off)
+        off += 5
+        payload = data[off:off + elen]
+        off += elen
+        if eid == 1:
+            extensions['normals'] = payload
+        elif eid == 2:
+            extensions['watermask'] = payload
+        elif eid == 4 and len(payload) >= 4:
+            (slen,) = struct.unpack_from('<I', payload, 0)
+            try:
+                extensions['metadata'] = json.loads(payload[4:4 + slen].decode('utf-8'))
+            except ValueError:
+                pass
+        else:
+            extensions.setdefault('other', []).append((eid, payload))
     return {
         'center': (cx, cy, cz), 'minH': min_h, 'maxH': max_h,
         'boundingSphere': (bx, by, bz, r), 'horizon': (hx, hy, hz),
         'vertexCount': vertex_count, 'u': u, 'v': v, 'h': h,
         'triangleCount': tri_count, 'indices': indices, 'edges': edges,
+        'extensions': extensions, 'metadata': extensions.get('metadata'),
     }

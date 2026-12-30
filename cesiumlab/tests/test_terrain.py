@@ -156,3 +156,44 @@ def test_terrain_zipped(tmp_path):
     assert d["vertexCount"] == N * N
     meta = json.loads((out / "meta.json").read_text())
     assert meta["ziped"] is True
+
+
+def test_terrain_triangle_winding_matches_cesium(tmp_path):
+    """三角绕序必须为 u 东 / v 北平面逆时针（cross > 0），
+    使 ENU 面法线朝上；顺时针会被 Cesium 球面背面剔除（浏览器实测 dotUp=-0.97）。"""
+    out = _run_task(tmp_path)
+    for rel in ("0/1/0.terrain", "3/12/5.terrain", "3/13/5.terrain"):
+        d = decode_terrain((out / rel).read_bytes())
+        idx = np.array(d["indices"], dtype=np.int64).reshape(-1, 3)
+        u = np.array(d["u"], dtype=np.float64)[idx]
+        v = np.array(d["v"], dtype=np.float64)[idx]
+        cross = (u[:, 1] - u[:, 0]) * (v[:, 2] - v[:, 0]) - \
+            (u[:, 2] - u[:, 0]) * (v[:, 1] - v[:, 0])
+        assert (cross > 0).all(), f"{rel}: {(cross <= 0).sum()} 个绕序错误三角形"
+
+
+def test_terrain_root_synthesis_and_metadata(tmp_path):
+    """z=0 缺失根瓦片合成（零高程，specs/01 §5 missedTopTile）；每瓦片带
+    metadata 扩展（id=4），available 逐级给出后代范围（Cesium metadataAvailability）。"""
+    out = _run_task(tmp_path)
+    # 0/0/0 为合成零高程瓦片
+    d0 = decode_terrain((out / "0" / "0" / "0.terrain").read_bytes())
+    assert d0["vertexCount"] == N * N
+    assert d0["minH"] == 0.0 and d0["maxH"] == 0.0
+    assert d0["metadata"] == {"available": []}
+    # 0/1/0 有后代：available[k] 指向 z=1..3 的后代（对象形式，TMS y）
+    d1 = decode_terrain((out / "0" / "1" / "0.terrain").read_bytes())
+    meta = d1["metadata"]
+    assert meta is not None and len(meta["available"]) == 3
+    assert meta["available"][0] == [{"startX": 3, "startY": 1, "endX": 3, "endY": 1}]
+    assert meta["available"][1] == [{"startX": 6, "startY": 2, "endX": 6, "endY": 2}]
+    assert meta["available"][2] == [{"startX": 12, "startY": 5, "endX": 13, "endY": 5}]
+    # 叶子瓦片无后代；扩展段不影响解码出的网格
+    leaf = decode_terrain((out / "3" / "12" / "5.terrain").read_bytes())
+    assert leaf["metadata"] == {"available": []}
+    assert leaf["vertexCount"] == N * N
+    # layer.json 保持 specs/01 §9.1 schema（metadataAvailability=10，extensions 仅列适用项）
+    layer = json.loads((out / "layer.json").read_text())
+    assert layer["metadataAvailability"] == 10
+    assert layer["extensions"] == ["octvertexnormals"]
+    assert [0, 1, 0, 0] in layer["available"][0]  # 合成后 z0 两个根瓦片均可用

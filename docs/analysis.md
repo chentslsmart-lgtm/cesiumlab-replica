@@ -43,7 +43,7 @@ Windows 运行时 bundle：`cesiumlab4_4.0.17/EarthVisLabApps/cesiumlab/4.0.17/`
 
 ## 实现与回归验证（M1 二期）
 
-2026-12-29 二期五类任务实现完成（`cesiumlab/src/cesiumlab/tasks/{osgb,model,pdtile,i3dm,gs3d}.py` + `gltf.py` + `readers.py`），**pytest 56/56 通过**（首期 32 + 二期 24）：
+2026-12-29 二期五类任务实现完成（`cesiumlab/src/cesiumlab/tasks/{osgb,model,pdtile,i3dm,gs3d}.py` + `gltf.py` + `readers.py`），**pytest 62/62 通过**（首期 32 + 二期 24 + 浏览器走查回归 6）：
 
 - specs/06：osgb → 每 folder glb/b3dm、`generatetool=osgb2tiles5@www.cesiumlab.com`、根 transform/box、`reverseTriangle` 绕序翻转、`outPutb3dm` 28 字节头、`mergeTop` 顶层顶点数=子瓦片之和、`cache.db` `[tiles](id,json,bin BLOB)` + `recover` 重建、`enuPerTile` 逐瓦片 transform。
 - specs/07：model → `lod` 八叉树叶子三角形总数=源（无丢失）、geometricError 逐层递减；`nolod` 单层合批；`gltf` 单 `model.glb`；b3dm 头合法；`origin` 根 transform。

@@ -102,13 +102,17 @@ def test_demo_generation(tmp_path):
     out = generate(str(root), log=lambda *_: None)
     html = out.read_text(encoding="utf-8")
     assert "Cesium.js" in html
-    assert 'new Cesium.CesiumTerrainProvider({url: "ter"})' in html
-    assert "TileMapServiceImageryProvider" in html
+    # Cesium 1.119：地形走 fromUrl 异步就绪；影像统一走 UrlTemplateImageryProvider
+    assert 'CesiumTerrainProvider.fromUrl("ter")' in html
+    assert "UrlTemplateImageryProvider" in html
+    assert "{reverseY}" in html  # tms 翻转 y
     assert '"west": 100.0' in html and '"north": 46.0' in html
-    # google 模式改用 UrlTemplate
+    # google 模式不翻转 y
     out2 = generate(str(root), image_tiletrans="google",
                     out=str(root / "preview_google.html"), log=lambda *_: None)
-    assert "UrlTemplateImageryProvider" in out2.read_text(encoding="utf-8")
+    html2 = out2.read_text(encoding="utf-8")
+    assert "UrlTemplateImageryProvider" in html2
+    assert "{reverseY}" not in html2 and "/{z}/{x}/{y}.png" in html2
 
 
 def test_demo_build_one_click(tmp_path):
@@ -138,4 +142,7 @@ def test_demo_build_one_click(tmp_path):
     for rel in ter_files:
         assert (out / "ter_unpacked" / rel).read_bytes() == (out / "ter" / rel).read_bytes()
     html = (out / "preview.html").read_text(encoding="utf-8")
-    assert "CesiumTerrainProvider" in html and "TileMapServiceImageryProvider" in html
+    assert "CesiumTerrainProvider.fromUrl" in html
+    assert "UrlTemplateImageryProvider" in html
+    assert "Cesium3DTileset.fromUrl" in html
+    assert 'rel="icon"' in html  # 避免 favicon 404

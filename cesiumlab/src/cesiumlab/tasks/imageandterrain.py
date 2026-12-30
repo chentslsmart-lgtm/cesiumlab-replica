@@ -161,8 +161,18 @@ def _to_local(lons, lats, hs, R, P0):
 
 def _build_glb(positions, uvs, indices, png: bytes | None, center,
                alpha_mode="MASK", double_sided=False):
-    """最小合法 glTF 2.0 GLB（POSITION/TEXCOORD_0/indices + 可选 PNG 纹理）。"""
-    pos = np.asarray(positions, dtype=np.float32)
+    """最小合法 glTF 2.0 GLB（POSITION/TEXCOORD_0/indices + 可选 PNG 纹理）。
+
+    3D Tiles 1.1 的 glTF 内容按 Y-up 解释，Cesium 会乘 Axis.Y_UP_TO_Z_UP
+    ((x,y,z)→(x,-z,y)) 转回 Z-up ENU；因此这里先做逆变换 Z_UP_TO_Y_UP：
+    (x,y,z)→(x,z,-y)，否则铺开的地形片会被旋转 90° 成竖直薄片（浏览器走查发现）。
+    """
+    def z_up_to_y_up(v):
+        v = np.asarray(v, dtype=np.float64)
+        return np.stack([v[..., 0], v[..., 2], -v[..., 1]], axis=-1)
+
+    pos = z_up_to_y_up(positions).astype(np.float32)
+    tr = z_up_to_y_up(center).tolist()
     uv = np.asarray(uvs, dtype=np.float32)
     idx = np.asarray(indices, dtype=np.uint32)
     chunks = []
@@ -191,7 +201,7 @@ def _build_glb(positions, uvs, indices, png: bytes | None, center,
     gltf = {
         "asset": {"version": "2.0", "generator": "demtotiles@www.cesiumlab.com"},
         "scene": 0, "scenes": [{"nodes": [0]}],
-        "nodes": [{"mesh": 0, "translation": [float(c) for c in center]}],
+        "nodes": [{"mesh": 0, "translation": [float(c) for c in tr]}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1},
                                     "indices": 2, "material": 0, "mode": 4}]}],
         "materials": [material],
@@ -244,13 +254,27 @@ def _pack_bits(bits) -> bytes:
     return bytes(arr)
 
 
+def _morton2d(x: int, y: int) -> int:
+    """Morton 编码（Cesium MortonOrder.encode2D：x 在偶数位、y 在奇数位）。
+
+    隐式瓦片可用性位流按 Morton 序索引（tileIndex = 层偏移 + morton；childSubtreeIndex
+    = morton），不是行主序 —— 见 Cesium ImplicitTileCoordinates.tileIndex / mortonIndex。
+    """
+    m = 0
+    bit = 0
+    while x or y:
+        m |= ((x & 1) << (2 * bit)) | ((y & 1) << (2 * bit + 1))
+        x >>= 1
+        y >>= 1
+        bit += 1
+    return m
+
+
 def _write_subtree(storage, gid: int, sroot, group_tiles: list, depth: int):
     """一个 .subtree 文件（specs/04 §8）：tile/content/childSubtree 可用性位流。"""
     Sz, Sx, Sy = sroot
-    streams = []  # (bits)
     tile_bits = []
     content_bits = []
-    child_bits = []
     for l in range(depth):
         width = 1 << l
         tb = [0] * (width * width)
@@ -263,21 +287,22 @@ def _write_subtree(storage, gid: int, sroot, group_tiles: list, depth: int):
             ly = t["ry"] - Sy * width
             if not (0 <= lx < width and 0 <= ly < width):
                 continue
-            i = ly * width + lx
+            i = _morton2d(lx, ly)
             tb[i] = 1
             if t["created"]:
                 cb[i] = 1
         tile_bits.extend(tb)
         content_bits.extend(cb)
-    # childSubtreeAvailability：本 subtree 的下一组子树根（绝对相对深度 Sz+depth）
+    # childSubtreeAvailability：本 subtree 的下一组子树根（深度 Sz+depth），
+    # 按 Morton 索引置位（位流 LSB-first，specs/04 §8）
     cw = 1 << depth
+    child_bits = [0] * (cw * cw)
     for t in group_tiles:
         if t["rz"] == Sz + depth:
             lx = t["rx"] - Sx * cw
             ly = t["ry"] - Sy * cw
             if 0 <= lx < cw and 0 <= ly < cw:
-                child_bits.append(1)
-    child_bits.extend([0] * (cw * cw - len(child_bits)))
+                child_bits[_morton2d(lx, ly)] = 1
 
     bin_parts = []
     views = []
@@ -529,10 +554,20 @@ def run(task: dict, log=print) -> bool:
                 },
                 "children": [],
             }
-            # 子树根：深度 0, depth, 2·depth, …（§8）
+            # 子树根：深度 s = 0, depth, 2·depth, …；每个「有瓦片落入其 [s, s+depth) 范围」
+            # 的子树根 (s, sx, sy) 写一个 <s>_<sx>_<sy>.subtree 文件（§8）
             s = 0
             while s <= max_depth:
-                _write_subtree(storage, gid_i, (s, 0, 0), gtiles, depth)
+                width = 1 << s
+                for sx in range(width):
+                    for sy in range(width):
+                        exists = any(
+                            s <= t["rz"] < s + depth
+                            and (t["rx"] >> (t["rz"] - s)) == sx
+                            and (t["ry"] >> (t["rz"] - s)) == sy
+                            for t in gtiles)
+                        if exists:
+                            _write_subtree(storage, gid_i, (s, sx, sy), gtiles, depth)
                 s += depth
         else:
             node = _collect_explicit_children(gtiles, info, ext, gid_i)

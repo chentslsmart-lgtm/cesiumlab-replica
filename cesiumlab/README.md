@@ -1,6 +1,6 @@
 # CesiumLab 地理信息基础数据处理平台（净室复刻 · M1 首期已开工）
 
-> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　所属里程碑：**M1**　｜　状态：✅ 二期完成（首期五类 + 二期五类任务全部实现，pytest 56/56 通过；2026-12-29）
+> 官网：http://www.cesiumlab.com/cesiumlab.html　｜　所属里程碑：**M1**　｜　状态：✅ 二期完成并完成浏览器验收（十类任务全部实现，pytest 62/62 通过；2026-12-30）
 
 ## 定位
 
@@ -84,7 +84,7 @@
 
 ## 当前状态
 
-✅ **二期完成（2026-12-29 开工并收尾）**。首期（2026-12-28 开工，2026-12-29 收尾）已完成。pytest **56/56 通过**（首期 32 + 二期 24）。
+✅ **二期完成并完成浏览器验收（2026-12-29 开工，2026-12-30 完成走查）**。首期（2026-12-28 开工，2026-12-29 收尾）已完成。pytest **62/62 通过**；无头 Chrome 打开 `preview.html` 实测 86 个请求全 200、0 脚本异常，地形/影像/3D Tiles 三层正常叠加（详见 `../docs/verification.md`）。
 
 **已实现**（`src/cesiumlab/`，净室：仅依据 specs/00–10 逆向规格，不含原站任何二进制/资源）：
 
@@ -120,7 +120,7 @@
 - `imageandterrain` 仅支持散列目录输入（`.pak`/sqlite 输入未实现）；纹理压缩仅 jpgorpng（PNG 原样嵌入），webp/ktx2/dxt/draco 未做。
 - `terrain`/`image` 的 sqlite/minio/mongodb/postgres 输出序列化未实现（file 输出完整；`.clt` 经 tile2tile 可达 sqlite）。
 - heightmap 的 terrain 源仅 GDAL 栅格（STGdalInput 语义）；`.pak`/散列 terrain/3D Tiles 源未实现；非 4326 栅格用点变换采样替代 GDAL warp。
-- AC #8 的浏览器端人工验证（页面无脚本错误）需真实浏览器，CI 仅保证预览页生成与服务可用性。
+- AC #8 已用无头 Chrome（SwiftShader）实测通过；CI 仅保证预览页生成与服务可用性，浏览器渲染仍以 `../docs/verification.md` 的实测记录为准。
 - **二期实现边界**：
   - `osgb`：`.osgb` 二进制场景图不解析（几何输入为 OBJ/MTL，同一处理管线）；Draco/KTX2/纹理压缩未实现；`tileNameType` 接受但不影响命名；`skipPerTile`/`skipExist` 未实现；mergeTop 为全量合并（未做网格简化 simplyMesh）。
   - `model`：仅 OBJ 输入（FBX/SKP/IFC/CLM/SHP/DATASMITH 导入插件未实现）；meshopt/Draco/纹理压缩未实现；属性 BatchTable、SHP 纹理投影、scenetree 复用未实现。
@@ -136,5 +136,5 @@ python -m cesiumlab --task task.json --recover  # osgb 从 cache.db 续跑
 python -m cesiumlab.demo --out ./demo        # 一键生成完整演示数据目录（AC #1）
 python -m cesiumlab.demo --root <数据目录>    # 仅生成 preview.html
 python -m cesiumlab serve --root <数据目录> --port 8000   # 分发服务，浏览器打开 /preview.html
-cd cesiumlab && python -m pytest tests -q     # 56 项自动化测试
+cd cesiumlab && python -m pytest tests -q     # 62 项自动化测试
 ```
