@@ -61,6 +61,21 @@
 
 格式一致性验证：`verify/run_verify.py` 38/38 通过（`.clt` 往返、gzip、b3dm/subtree/quantized-mesh 头、UI/exe 字符串交叉核对）。
 
+### 桌面 GUI 切片工具（2026-12-30 方向修正，M1-UI）
+
+> 此前交付形态为「合成数据演示预览页」，不是可供用户处理真实数据的工具。按用户确认，M1 必须交付**桌面 GUI 切片工具**，内核复用既有十类任务实现（GUI 与 CLI 共用同一 task JSON 契约）。
+
+**核心必做**：
+- 启动即进入桌面工具主窗口：左侧十类任务类型列表、中部按任务类型动态生成的参数表单（输入文件/目录选择、输出目录、关键参数）、右侧/下方任务队列、进度条与实时日志。
+- 任务执行：表单 → 标准 task JSON → 后台线程调用 `run_task`，UI 不冻结；支持提交、停止、成功/失败状态与可读错误提示。
+- 配置互通：表单与完整 JSON 双向切换，任务配置可导入/导出 `.json`，并由 `python -m cesiumlab --task` 直接复现。
+- 输出闭环：一键打开输出目录、一键启动本地分发服务并在浏览器预览**当前输出目录**的瓦片（不再固定指向合成演示数据）。
+- 入口：`python -m cesiumlab gui`（PySide6 桌面应用），附 macOS 双击启动器。
+
+**可选或降级边界**：
+- 多任务并行/拖拽排队、原生安装包签名与自动更新：首期不做（单任务串行队列）。
+- 云存储（minio/mongodb/postgres）、商业授权/加密狗、OSGB 二进制解析与 Draco/SPZ/KTX2 压缩：延续上文「已知的诚实标注」，GUI 如实显示降级提示，不伪造能力。
+
 ## 验收标准
 
 以下为**首期范围已冻结的量化验收标准**（2026-12-28 确认；性能类阈值按本机实测环境校准）：
@@ -82,9 +97,17 @@
 12. **i3dm 实例模型切片**（specs/09）：点 CSV/SHP + 模型 glb → `.i3dm`（32 字节头 `i3dm`、gltfFormat）+ `tileset.json`；`heading/scale/height/xOffset/yOffset/zOffset` 支持 `[min,max]` 随机或按字段驱动；`terrains` 可选高程修正。验收：i3dm 头合法、`INSTANCES_LENGTH` = 点数、实例位置/朝向与输入一致（≤ 1e-2）、BatchTable 含属性字段。
 13. **3dgs 切片**（specs/10）：3DGS `.ply`（binary_little_endian/ascii）→ 3D Tiles 1.1 瓦片化 glb（`KHR_gaussian_splatting`；`extensionsUsed` 含 `3DTILES_content_gltf` / `KHR_gaussian_splatting` / `KHR_gaussian_splatting_compression_spz_2` / `KHR_spz_gaussian_splats_compression`，`extensionsRequired` 含 `3DTILES_content_gltf` / `KHR_gaussian_splatting`——SPZ 压缩未实现，如实降级）+ `tileset.json`（version 1.1、root transform/box/geometricError）；`maxPointCount`/`maxZoom` 控制切分。验收：tileset 1.1 与扩展串一致；glb 内高斯数量总和 = 输入 splat 数；叶子瓦片 splat 数 ≤ maxPointCount。
 
+**桌面 GUI 切片工具验收标准（2026-12-30 确认，AC G1–G5）**：
+
+- **G1 窗口与响应**：`python -m cesiumlab gui` 启动无异常；主窗口列出全部十类任务与对应参数表单；任务在后台线程执行，运行期间主窗口可交互、进度与日志实时刷新。
+- **G2 真实数据等价性**：在 GUI 中选择用户提供的真实输入（GeoTIFF/OBJ/LAS/CSV 等）与输出目录执行，生成的 `layer.json` / `tileset.json` 与瓦片文件与同一 task JSON 经 CLI 执行的产物一致；输入缺失或格式不支持时给出可读错误且不崩溃。
+- **G3 配置互通**：GUI 导出的任务 `.json` 可被 `python -m cesiumlab --task` 直接执行；CLI 的 task JSON 可导入 GUI 并回填表单。
+- **G4 结果闭环**：队列状态（等待/运行/成功/失败）、进度与日志可观测；一键打开输出目录、一键启动分发服务并打开浏览器预览当前输出目录的图层。
+- **G5 自动化与走查**：配置映射、导入导出、任务执行与异常路径有自动化测试覆盖；`pytest` 全绿；真实启动 GUI 完成一次端到端走查并截图留证。
+
 ## 当前状态
 
-✅ **二期完成并完成浏览器验收（2026-12-29 开工，2026-12-30 完成走查）**。首期（2026-12-28 开工，2026-12-29 收尾）已完成。pytest **62/62 通过**；无头 Chrome 打开 `preview.html` 实测 86 个请求全 200、0 脚本异常，地形/影像/3D Tiles 三层正常叠加（详见 `../docs/verification.md`）。
+✅ **M1 完成（含桌面 GUI 切片工具，2026-12-30 方向修正并走查）**。二期内核完成并浏览器走查（2026-12-29 开工，2026-12-30 完成走查）；桌面 GUI 工具 `python -m cesiumlab gui` 已完成并端到端走查。pytest **89/89 通过**；无头 Chrome 打开 `preview.html` 实测 86 个请求全 200、0 脚本异常，地形/影像/3D Tiles 三层正常叠加（详见 `../docs/verification.md`）。
 
 **已实现**（`src/cesiumlab/`，净室：仅依据 specs/00–10 逆向规格，不含原站任何二进制/资源）：
 
@@ -130,11 +153,12 @@
 
 **使用方式**：
 ```bash
-pip install -e ./cesiumlab[test]
+pip install -e "./cesiumlab[gui,test]"       # 含 PySide6 桌面 GUI 与 pytest
+python -m cesiumlab gui                      # 桌面 GUI 切片工具（选数据、配参数、执行、预览；macOS 可双击 launch_gui.command）
 python -m cesiumlab --task task.json          # 十类任务：terrain/image/heightmap/imageandterrain/tile2tile/osgb/model/pdtile_v4/i3dm/3dgs
 python -m cesiumlab --task task.json --recover  # osgb 从 cache.db 续跑
 python -m cesiumlab.demo --out ./demo        # 一键生成完整演示数据目录（AC #1）
 python -m cesiumlab.demo --root <数据目录>    # 仅生成 preview.html
 python -m cesiumlab serve --root <数据目录> --port 8000   # 分发服务，浏览器打开 /preview.html
-cd cesiumlab && python -m pytest tests -q     # 62 项自动化测试
+cd cesiumlab && python -m pytest tests -q     # 89 项自动化测试
 ```

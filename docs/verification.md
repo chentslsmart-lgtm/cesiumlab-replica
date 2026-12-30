@@ -37,6 +37,32 @@ cd cesiumlab && python -m pytest tests -q
 | `tests/test_gs3d.py` | #13 | tileset 1.1 扩展串、`KHR_gaussian_splatting` glb、splat 数守恒、opacity/scale/color/quaternion 数值往返 |
 | `tests/test_readers.py` | 二期读取器 | OBJ 负索引/MTL、LAS 1.4 格式 6、CSV、SHP/DBF |
 
+## 1.5 桌面 GUI 切片工具验收（AC G1–G5）
+
+> 2026-12-30 方向修正：M1 交付形态为**桌面 GUI 切片工具**，而非合成数据演示预览页。GUI 与 CLI 共用同一 task JSON 契约。
+
+**启动**：
+
+```bash
+cd cesiumlab
+pip install -e ".[gui]"        # 安装 PySide6（可选依赖）
+python -m cesiumlab gui        # 或 macOS 双击 launch_gui.command
+```
+
+**人工走查步骤**：
+
+1. 启动后应直接出现工具主窗口：左侧十类任务列表、中部参数表单、右侧任务队列/进度/日志；无合成演示数据自动加载。
+2. 选择一个任务（如「地形切片」），点击「浏览…」选择**你自己的真实输入**（GeoTIFF DEM / 影像 / OBJ / LAS / CSV / PLY 等），设定输出目录与参数。
+3. 点击「▶ 执行任务」：执行期间窗口仍可交互，日志逐行输出，进度条与队列状态实时变化；完成后状态为「完成」，输出目录生成瓦片。
+4. 点击「导出配置」保存 `task.json`，可用 `python -m cesiumlab --task task.json` 复现；「导入配置」可把 CLI 的 `task.json` 回填到表单。
+5. 点击「打开输出目录」查看产物；点击「分发与预览」启动本地服务并在浏览器加载**当前输出目录**的地形/影像/3D Tiles。
+6. 输入不存在或必填项缺失时弹出明确中文错误提示，不崩溃、不产生半成品任务。
+
+**本轮实测（2026-12-30，无头 Qt 事件循环端到端走查）**：
+
+- 表单填入真实 `demo_out/src/demo_dem.tif`，输出 `/tmp/gui_e2e_out`，`maxzoom=3` → 队列「完成」、进度 100%、日志实时输出 `terrain: finished, levels 0..3, tiles 5`；生成 7 个文件（5 个 `.terrain` + `layer.json` + `meta.json`），`write_preview` 生成的 `preview.html` 含地形提供者加载代码。
+- 自动化测试 `tests/test_gui.py`：10 类任务配置映射与 JSON 往返、必填校验、输入存在性检查、GUI 与 CLI 同一 task JSON 产物字节级一致、预览图层探测、离屏主窗口构建；全套 **89/89 通过**。
+
 ## 2. 一键演示 + 浏览器预览（人工验收 AC #1 / #6 / #8）
 
 ```bash
@@ -116,7 +142,8 @@ GitHub Actions：<https://github.com/chentslsmart-lgtm/cesiumlab-replica/actions
 
 | 层级 | 判定方式 | 本轮状态（2026-12-30） |
 |---|---|---|
-| 自动化测试（AC #1–#7、#9–#13） | `pytest` 62/62 通过 | ✅ |
+| 自动化测试（AC #1–#7、#9–#13、G1–G5） | `pytest` 89/89 通过 | ✅ |
+| 桌面 GUI 切片工具（AC G1–G5） | `python -m cesiumlab gui` 端到端走查：真实 DEM 切片、队列/进度/日志、CLI 配置互通、预览当前输出 | ✅ |
 | 一键演示目录（AC #1） | `python -m cesiumlab.demo --out` 产出完整目录 | ✅ |
 | 分发服务（AC #7） | 200/CORS/206/403 实测 | ✅ |
 | 浏览器渲染（AC #6 / #8） | 无头 Chrome 打开 `preview.html`，86 请求全 200、0 异常、三层可见 | ✅ |

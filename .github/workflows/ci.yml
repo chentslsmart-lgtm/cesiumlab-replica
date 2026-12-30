@@ -23,19 +23,21 @@ jobs:
         run: node scripts/check-scaffold.mjs
 
   cesiumlab:
-    name: M1 cesiumlab — five precise tasks (pytest)
+    name: M1 cesiumlab — ten tasks + desktop GUI (pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install package with test deps
+      - name: Install package with GUI and test deps
         run: |
           python -m pip install --upgrade pip
-          pip install -e "./cesiumlab[test]"
-      - name: Run test suite (tile2tile / image / terrain / heightmap / imageandterrain / server / demo)
+          pip install -e "./cesiumlab[gui,test]"
+      - name: Run test suite (ten tasks / server / demo / desktop GUI)
         working-directory: cesiumlab
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest tests -q
       - name: Build one-click demo data directory (AC #1)
         working-directory: cesiumlab

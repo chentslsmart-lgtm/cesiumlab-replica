@@ -17,6 +17,7 @@ def main(argv=None) -> int:
         description="CesiumLab 基础数据处理平台复刻（M1：五类精确级任务 + 二期五类模型/点云任务）",
     )
     sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("gui", help="启动桌面 GUI 切片工具（PySide6）")
     sp = sub.add_parser("serve", help="瓦片数据分发服务（CORS/Range/防穿越）")
     sp.add_argument("--root", required=True, help="数据根目录")
     sp.add_argument("--host", default="0.0.0.0")
@@ -29,6 +30,14 @@ def main(argv=None) -> int:
     ap.add_argument("--recover", action="store_true",
                     help="osgb 断点续跑：从 cache.db 恢复（对照 specs/06 §2）")
     args = ap.parse_args(argv)
+
+    if args.cmd == "gui":
+        try:
+            from .gui.app import main as gui_main
+        except ImportError as e:
+            print(f"GUI 依赖未安装: {e}\n请执行: pip install PySide6")
+            return 1
+        return gui_main([])
 
     if args.cmd == "serve":
         from .server import serve

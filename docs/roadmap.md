@@ -24,7 +24,7 @@
 | 里程碑 | 产品 / 主题 | 目录 | 前置依赖 | 当前状态 |
 |--------|-------------|------|----------|----------|
 | M0 | 调研、产品功能定义、里程碑与脚手架 CI | 仓库根目录 | 无 | ✅ 已完成（规划基线） |
-| M1 | CesiumLab 地理信息基础数据处理平台 | `cesiumlab/` | M0 | ✅ 二期完成并验收 2026-12-30（十类任务全部实现，pytest 62/62，浏览器走查通过） |
+| M1 | CesiumLab 地理信息基础数据处理平台 | `cesiumlab/` | M0 | ✅ 完成并验收 2026-12-30（十类任务 + 桌面 GUI 切片工具，pytest 89/89，浏览器与 GUI 走查通过） |
 | M2 | TerrainRTS 地形高程数据实时切片服务平台 | `terrainrts/` | M0（可借鉴 M1 地形成果） | 📋 规划态 |
 | M3 | PointRTS 点云数据实时切片与服务平台 | `pointrts/` | M0（可借鉴 M1 点云/3D Tiles 成果） | 📋 规划态 |
 | M4 | VectorRTS 矢量数据实时切片服务平台 | `vectorrts/` | M0 | 📋 规划态 |
@@ -55,8 +55,9 @@
 - **前置依赖**：M0。
 - **功能范围**
   - **核心必做（建议首期）**：地形切片（GeoTIFF DEM → quantized-mesh + `layer.json`）；影像切片（GeoTIFF → XYZ PNG/JPEG/WebP 瓦片，支持常见瓦片尺寸与背景透明）；点云切片（LAS → 3D Tiles 点云）；通用模型切片（OBJ 及 GLB → 3D Tiles 模型，支持经纬度定位）；实例化模型（SHP 点 + DBF 高度属性 → 实例化 3D Tiles）；本地分发服务（图层发现接口、CORS、gzip、路径安全）；CesiumJS 预览页（自动加载地形/影像/3D Tiles）；演示数据生成与回读校验工具。
-  - **可选或降级边界**：OSGB 倾斜模型切片与顶层重建、IFC/BIM 解析（RVT/DGN 建议以 IFC 替代）、建筑体块白模、地形编辑（压平/挖洞/补洞/法线）、KTX2/Draco 压缩、3D Tiles 1.1 纯 GLB 输出、桌面安装包（首期可降级为本地服务 + 自动打开浏览器）。
-- **交付物（开工后）**：产品目录内自包含的实现、CLI/服务入口、自动化测试、演示数据集与预览页、README 使用说明、对应 CI job 与构建产物。
+  - **可选或降级边界**：OSGB 倾斜模型切片与顶层重建、IFC/BIM 解析（RVT/DGN 建议以 IFC 替代）、建筑体块白模、地形编辑（压平/挖洞/补洞/法线）、KTX2/Draco 压缩、3D Tiles 1.1 纯 GLB 输出、原生桌面安装包签名与自动更新、多任务并行与拖拽排队。
+  - **桌面 GUI 切片工具（2026-12-30 用户确认，M1-UI 核心必做）**：启动即见桌面工具主窗口，左侧十类任务列表、中部动态参数表单、任务队列/进度/日志；后台线程执行切片；表单与 task JSON 双向切换及导入导出；一键打开输出目录、启动分发服务并预览当前输出目录。不得以合成数据预览页代替工具本身。
+- **交付物（开工后）**：产品目录内自包含的实现、桌面 GUI + CLI/服务入口、自动化测试、演示数据集与预览页、README 使用说明、对应 CI job 与构建产物。
 - **验收标准**
   1. 项目可构建，自动化测试全部通过，演示命令一键生成完整演示目录。
   2. 地形瓦片可被独立解码器解析（顶点、索引、边信息合法，非空），`layer.json` 声明正确的地形格式与瓦片模板；相邻瓦片公共边高程一致。
@@ -64,7 +65,8 @@
   4. 点云切片点数守恒；模型切片几何可解码且落在指定经纬度附近；实例化切片实例数与输入点数一致；所有 `tileset.json` 引用的内容文件存在且经 HTTP 请求返回 200。
   5. 分发服务返回正确的 Content-Type / CORS / gzip 响应头；路径穿越请求（如 `../` 编码变体）被拒绝且不返回目录外文件。
   6. 浏览器打开预览页可加载地形、影像与三维切片图层且无未捕获脚本错误（可用无头浏览器自动验证）；GitHub Actions 对应 job 绿色并上传产物。
-- **当前状态**：✅ **二期完成并完成浏览器验收（2026-12-30）**。首期范围：`terrain` / `image` / `heightmap` / `imageandterrain` / `tile2tile` + `.clt` 紧凑存储 + 分发服务 + CesiumJS 预览（2026-12-28 开工，pytest 32/32）；二期范围（2026-12-29 你确认「二期全部开工」）：`osgb` / `model` / `pdtile_v4` / `i3dm` / `3dgs` 五类任务，按 specs/06–10 实现（OBJ/MTL、LAS/CSV/SHP、3DGS PLY 净室读取器；osgb cache.db+recover、model 三路径、pnts 四叉树、i3dm 实例表、3DGS 瓦片化 glb）。量化验收标准见 `cesiumlab/README.md` AC #1–#13；pytest **62/62 通过**；2026-12-30 无头 Chrome 实测 `preview.html` 86 请求全 200、0 脚本异常、地形/影像/3D Tiles 三层正常叠加，实现边界见 README「已知的诚实标注」与 `docs/verification.md`。
+  7. **桌面 GUI（AC G1–G5，2026-12-30 确认）**：`python -m cesiumlab gui` 启动即见十类任务与参数表单；在后台线程执行真实数据切片且 UI 可响应；GUI 与 CLI 同一 task JSON 产物等价、配置可双向导入导出；队列/进度/日志/打开输出/启动分发并预览当前输出闭环可用；自动化测试与实际启动走查通过（量化细则见 `cesiumlab/README.md`）。
+- **当前状态**：✅ **完成并验收（2026-12-30）**。十类切片任务 + 桌面 GUI 切片工具（`python -m cesiumlab gui` / `launch_gui.command`）；量化 AC #1–#13、G1–G5 见 `cesiumlab/README.md`，pytest **89/89 通过**，无头 Chrome 渲染走查与离屏 Qt 端到端任务走查均通过；实现边界见 README「已知的诚实标注」。首期范围：`terrain` / `image` / `heightmap` / `imageandterrain` / `tile2tile` + `.clt` 紧凑存储 + 分发服务 + CesiumJS 预览（2026-12-28 开工，pytest 32/32）；二期范围（2026-12-29 你确认「二期全部开工」）：`osgb` / `model` / `pdtile_v4` / `i3dm` / `3dgs` 五类任务，按 specs/06–10 实现（OBJ/MTL、LAS/CSV/SHP、3DGS PLY 净室读取器；osgb cache.db+recover、model 三路径、pnts 四叉树、i3dm 实例表、3DGS 瓦片化 glb）。量化验收标准见 `cesiumlab/README.md` AC #1–#13；pytest **62/62 通过**；2026-12-30 无头 Chrome 实测 `preview.html` 86 请求全 200、0 脚本异常、地形/影像/3D Tiles 三层正常叠加，实现边界见 README「已知的诚实标注」与 `docs/verification.md`。
 
 ---
 
